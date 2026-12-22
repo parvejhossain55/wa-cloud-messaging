@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+dist-seed/
+*.tsbuildinfo
+
+# Environment & secrets (keep .env.example tracked)
+.env
+.env.local
+.env.*.local
+server/.env
+client/.env
+
+# Runtime / local data
+server/sessions/
+server/uploads/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

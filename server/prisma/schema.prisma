@@ -1,0 +1,254 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum SubscriptionStatus {
+  active
+  canceled
+  past_due
+}
+
+enum DeviceStatus {
+  disconnected
+  connecting
+  qr
+  connected
+}
+
+enum MessageDirection {
+  outbound
+  inbound
+}
+
+enum MessageSource {
+  single
+  bulk
+  api
+  auto_reply
+  incoming
+}
+
+enum MessageStatus {
+  pending
+  sent
+  failed
+  received
+}
+
+enum MediaType {
+  none
+  image
+  document
+}
+
+enum CampaignStatus {
+  pending
+  running
+  paused
+  completed
+  cancelled
+}
+
+enum AutoReplyMatchType {
+  exact
+  contains
+  starts_with
+}
+
+model Plan {
+  id                   String         @id @default(uuid())
+  slug                 String         @unique
+  name                 String
+  description          String
+  priceMonthlyCents    Int            @default(0) @map("price_monthly_cents")
+  maxDevices           Int            @default(1) @map("max_devices")
+  maxMessagesPerMonth  Int            @default(500) @map("max_messages_per_month")
+  maxCampaignsPerMonth Int            @default(5) @map("max_campaigns_per_month")
+  maxAutoReplies       Int            @default(5) @map("max_auto_replies")
+  webhooksEnabled      Boolean        @default(true) @map("webhooks_enabled")
+  apiEnabled           Boolean        @default(true) @map("api_enabled")
+  isActive             Boolean        @default(true) @map("is_active")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+  subscriptions        Subscription[]
+
+  @@map("plans")
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  name         String
+  passwordHash String        @map("password_hash")
+  role         UserRole      @default(user)
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  subscription Subscription?
+  devices      Device[]
+  campaigns    Campaign[]
+  messages     Message[]
+  autoReplies  AutoReply[]
+  webhookLogs  WebhookLog[]
+
+  @@map("users")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  userId             String             @unique @map("user_id")
+  planId             String             @map("plan_id")
+  status             SubscriptionStatus @default(active)
+  currentPeriodStart DateTime           @default(now()) @map("current_period_start")
+  currentPeriodEnd   DateTime           @map("current_period_end")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId])
+  @@map("subscriptions")
+}
+
+model Device {
+  id            String       @id @default(uuid())
+  userId        String       @map("user_id")
+  name          String
+  phone         String?
+  status        DeviceStatus @default(disconnected)
+  apiKey        String       @unique @map("api_key")
+  webhookUrl    String?      @map("webhook_url")
+  webhookSecret String?      @map("webhook_secret")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaigns   Campaign[]
+  messages    Message[]
+  autoReplies AutoReply[]
+  webhookLogs WebhookLog[]
+  authStates  WhatsAppAuthState[]
+
+  @@index([userId])
+  @@map("devices")
+}
+
+model WhatsAppAuthState {
+  deviceId  String   @map("device_id")
+  keyId     String   @map("key_id")
+  data      String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, keyId])
+  @@index([keyId])
+  @@map("whatsapp_auth_states")
+}
+
+model Campaign {
+  id              Int            @id @default(autoincrement())
+  userId          String         @map("user_id")
+  deviceId        String         @map("device_id")
+  name            String
+  messageTemplate   String         @default("") @map("message_template")
+  mediaKey          String?        @map("media_key")
+  mediaOriginalName String?        @map("media_original_name")
+  mediaType         MediaType      @default(none) @map("media_type")
+  delayMinSec     Int            @default(5) @map("delay_min_sec")
+  delayMaxSec     Int            @default(15) @map("delay_max_sec")
+  status          CampaignStatus @default(pending)
+  totalCount      Int            @default(0) @map("total_count")
+  sentCount       Int            @default(0) @map("sent_count")
+  failedCount     Int            @default(0) @map("failed_count")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device   Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, createdAt])
+  @@index([deviceId])
+  @@map("campaigns")
+}
+
+model Message {
+  id            Int              @id @default(autoincrement())
+  userId        String           @map("user_id")
+  deviceId      String           @map("device_id")
+  campaignId    Int?             @map("campaign_id")
+  direction     MessageDirection
+  source        MessageSource
+  recipient     String
+  recipientName String?          @map("recipient_name")
+  body              String?
+  mediaKey          String?          @map("media_key")
+  mediaOriginalName String?          @map("media_original_name")
+  mediaType         MediaType        @default(none) @map("media_type")
+  status        MessageStatus    @default(pending)
+  waMessageId   String?          @map("wa_message_id")
+  errorMessage  String?          @map("error_message")
+  sentAt        DateTime?        @map("sent_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device   Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, direction, status, createdAt])
+  @@index([campaignId, status])
+  @@index([deviceId])
+  @@map("messages")
+}
+
+model AutoReply {
+  id        Int                @id @default(autoincrement())
+  userId    String             @map("user_id")
+  deviceId  String?            @map("device_id")
+  keyword   String
+  matchType AutoReplyMatchType @default(contains) @map("match_type")
+  replyText String             @map("reply_text")
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([deviceId])
+  @@map("auto_replies")
+}
+
+model WebhookLog {
+  id             Int      @id @default(autoincrement())
+  userId         String   @map("user_id")
+  deviceId       String   @map("device_id")
+  url            String
+  payload        Json
+  responseStatus Int?     @map("response_status")
+  attempt        Int      @default(1)
+  errorMessage   String?  @map("error_message")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([deviceId])
+  @@map("webhook_logs")
+}
