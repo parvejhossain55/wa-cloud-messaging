@@ -6,6 +6,7 @@ import {
   Body,
   Query,
   Res,
+  Req,
   ParseIntPipe,
   UseGuards,
   UseInterceptors,
@@ -13,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { createMediaMulterOptions } from '../common/utils/upload.utils';
@@ -82,6 +83,7 @@ export class MessagesController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseIntPipe) id: number,
     @Query('download') download: string,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
     const { buffer, contentType, filename } = await this.messagesService.getMedia(
@@ -89,12 +91,33 @@ export class MessagesController {
       id,
     );
     const safeName = filename.replace(/["\r\n]/g, '_');
+    const total = buffer.length;
+
     res.setHeader('Content-Type', contentType);
     res.setHeader(
       'Content-Disposition',
       `${download === '1' ? 'attachment' : 'inline'}; filename="${safeName}"`,
     );
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=3600');
+
+    const range = req.headers.range;
+    if (range && download !== '1' && total > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+        if (start >= 0 && start <= end && start < total) {
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+          res.setHeader('Content-Length', String(end - start + 1));
+          res.send(buffer.subarray(start, end + 1));
+          return;
+        }
+      }
+    }
+
+    res.setHeader('Content-Length', String(total));
     res.send(buffer);
   }
 

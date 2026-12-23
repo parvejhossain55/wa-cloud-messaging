@@ -12,9 +12,13 @@ import {
   Smartphone,
   LogOut,
   Sparkles,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { formatPhone } from '../lib/format.js';
+import { useConfirm } from '../context/ConfirmContext.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
@@ -22,9 +26,11 @@ import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 
 export default function Devices({ devices, billing, onReload, onOpenQr, onNavigate, notify }) {
-  const [addOpen, setAddOpen] = useState(false);
-  const [name, setName] = useState('');
+  const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
   const [revealedKeys, setRevealedKeys] = useState({});
   const [editingWebhook, setEditingWebhook] = useState(null);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -34,24 +40,46 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
   const maxDevices = billing?.plan?.maxDevices;
   const atLimit = typeof maxDevices === 'number' && devices.length >= maxDevices;
 
-  async function handleCreate(e) {
-    e.preventDefault();
-    if (!name.trim()) return;
+  async function handleQuickAddDevice() {
     setCreating(true);
     try {
-      const data = await apiRequest('/api/devices', { method: 'POST', body: { name } });
-      setName('');
-      setAddOpen(false);
-      notify('Device created! Scan the QR code to link WhatsApp.', 'success');
+      const data = await apiRequest('/api/devices', { method: 'POST', body: {} });
       onReload();
       if (data.device) {
-        await apiRequest(`/api/devices/${data.device.id}/connect`, { method: 'POST' }).catch(() => {});
+        await apiRequest(`/api/devices/${data.device.id}/connect`, { method: 'POST' }).catch(
+          () => {},
+        );
         onOpenQr(data.device);
       }
     } catch (err) {
       notify(err.message, 'error');
     } finally {
       setCreating(false);
+    }
+  }
+
+  function startRename(device) {
+    setEditingId(device.id);
+    setEditingName(device.name || '');
+  }
+
+  async function saveRename(e, deviceId) {
+    e.preventDefault();
+    const trimmed = editingName.trim();
+    if (!trimmed) return;
+    setSavingName(true);
+    try {
+      await apiRequest(`/api/devices/${deviceId}`, {
+        method: 'PATCH',
+        body: { name: trimmed },
+      });
+      setEditingId(null);
+      notify('Device name updated.', 'success');
+      onReload();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingName(false);
     }
   }
 
@@ -79,9 +107,13 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
   }
 
   async function handleRotateKey(device) {
-    if (!window.confirm(`Rotate API key for "${device.name}"? Old integrations will stop working.`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Rotate API Key for "${device.name}"?`,
+      description: 'Existing REST API integrations using the current key will immediately stop working.',
+      confirmLabel: 'Rotate Key',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/devices/${device.id}/rotate-key`, { method: 'POST' });
       notify('API key rotated.', 'success');
@@ -92,7 +124,13 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
   }
 
   async function handleDelete(device) {
-    if (!window.confirm(`Delete "${device.name}" and wipe its PostgreSQL WhatsApp session?`)) return;
+    const ok = await confirm({
+      title: `Delete "${device.name}"?`,
+      description: 'This will disconnect WhatsApp and permanently wipe its saved session.',
+      confirmLabel: 'Delete Device',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/devices/${device.id}`, { method: 'DELETE' });
       notify('Device deleted.', 'success');
@@ -151,7 +189,7 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
             )}
           </div>
           <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
-            Pair multiple WhatsApp numbers via QR code, manage per-device API keys, and configure webhooks.
+            Click Add Device and scan QR — your WhatsApp profile name is synced automatically (and editable anytime).
           </p>
         </div>
 
@@ -161,8 +199,8 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
               <Sparkles size={15} /> Upgrade Plan
             </Button>
           ) : (
-            <Button onClick={() => setAddOpen(true)}>
-              <Plus size={16} /> Add Device
+            <Button onClick={handleQuickAddDevice} disabled={creating}>
+              <Plus size={16} /> {creating ? 'Generating QR...' : 'Add Device'}
             </Button>
           )}
         </div>
@@ -174,10 +212,10 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
           <EmptyState
             icon={Smartphone}
             title="No WhatsApp devices linked yet"
-            description="Create your first device slot, scan the QR code from WhatsApp, and start automating messages."
+            description="Click Add Device to generate a QR code. Once scanned, your WhatsApp account name and number will appear automatically."
             action={
-              <Button onClick={() => setAddOpen(true)}>
-                <Plus size={15} /> Add First Device
+              <Button onClick={handleQuickAddDevice} disabled={creating}>
+                <Plus size={15} /> {creating ? 'Generating QR...' : 'Add First Device'}
               </Button>
             }
           />
@@ -186,6 +224,7 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {devices.map((d) => {
             const isRevealed = Boolean(revealedKeys[d.id]);
+            const isRenaming = editingId === d.id;
             const maskedKey = `${d.apiKey.slice(0, 12)}••••••••${d.apiKey.slice(-4)}`;
 
             return (
@@ -196,7 +235,7 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
                 <div>
                   {/* Card Top */}
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div
                         className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 ${
                           d.status === 'connected'
@@ -206,10 +245,54 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
                       >
                         <Smartphone size={20} />
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                          {d.name}
-                        </h3>
+                      <div className="min-w-0 flex-1">
+                        {isRenaming ? (
+                          <form
+                            onSubmit={(e) => saveRename(e, d.id)}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              maxLength={100}
+                              autoFocus
+                              required
+                              className="h-7 px-2 rounded-lg text-xs font-semibold bg-white dark:bg-zinc-950 border border-emerald-500 text-slate-900 dark:text-white focus:outline-none w-full min-w-0"
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingName}
+                              className="p-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer shrink-0"
+                              title="Save name"
+                            >
+                              <Check size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer shrink-0"
+                              title="Cancel"
+                            >
+                              <X size={12} />
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="flex items-center gap-1.5 min-w-0 group">
+                            <h3 className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                              {d.name}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => startRename(d)}
+                              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                              title="Edit device name"
+                              aria-label="Edit device name"
+                            >
+                              <Pencil size={12} />
+                            </button>
+                          </div>
+                        )}
                         <p className="text-xs font-mono text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                           {formatPhone(d.phone)}
                         </p>
@@ -316,41 +399,6 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
           })}
         </div>
       )}
-
-      {/* Add Device Modal */}
-      <Modal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        title="Add WhatsApp Device"
-        subtitle="Give this line a recognizable label (e.g. Support Line, Sales, OTP Gateway)"
-        maxWidth="max-w-md"
-      >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-              Device Name
-            </label>
-            <input
-              className={inputClass}
-              placeholder="e.g. Support Line"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={100}
-              autoFocus
-              required
-            />
-          </div>
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={creating}>
-              <Plus size={15} />
-              {creating ? 'Creating...' : 'Create & Show QR'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Webhook Editor Modal */}
       <Modal

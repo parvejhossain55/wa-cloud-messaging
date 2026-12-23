@@ -78,7 +78,7 @@ export class PlansService {
           where: {
             userId,
             direction: 'outbound',
-            status: { in: ['sent', 'pending'] },
+            status: { in: ['sent', 'delivered', 'read', 'pending'] },
             createdAt: { gte: monthStart },
           },
         }),
@@ -225,7 +225,7 @@ export class PlansService {
       by: ['userId'],
       where: {
         direction: 'outbound',
-        status: 'sent',
+        status: { in: ['sent', 'delivered', 'read'] },
         createdAt: { gte: monthStart },
       },
       _count: { id: true },

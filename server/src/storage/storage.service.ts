@@ -65,6 +65,35 @@ export class StorageService implements OnModuleInit {
     return true;
   }
 
+  async uploadBuffer(
+    userId: string,
+    buffer: Buffer,
+    originalName: string,
+    contentType = 'application/octet-stream',
+    prefix = 'inbound',
+  ): Promise<{ key: string; originalName: string }> {
+    const ext = path
+      .extname(originalName || '')
+      .replace(/[^a-zA-Z0-9.]/g, '')
+      .slice(0, 10);
+    const id = crypto.randomBytes(8).toString('hex');
+    const key = `tenants/${userId}/${prefix}/${Date.now()}-${id}${ext}`;
+
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType || 'application/octet-stream',
+      }),
+    );
+
+    return {
+      key,
+      originalName: originalName || path.basename(key),
+    };
+  }
+
   async uploadFile(
     userId: string,
     file: Express.Multer.File,

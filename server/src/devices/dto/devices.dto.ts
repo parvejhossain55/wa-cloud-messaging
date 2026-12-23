@@ -1,6 +1,13 @@
 import { IsBoolean, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class CreateDeviceDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+}
+
+export class UpdateDeviceDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)

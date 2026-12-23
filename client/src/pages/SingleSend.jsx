@@ -16,6 +16,7 @@ import { Card, CardHeader, CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import CountryPhoneInput from '../components/ui/CountryPhoneInput.jsx';
+import LocalMediaPreview from '../components/ui/LocalMediaPreview.jsx';
 import WhatsAppPreview from '../components/WhatsAppPreview.jsx';
 
 export default function SingleSend({ devices, onSent, notify }) {
@@ -217,14 +218,14 @@ export default function SingleSend({ devices, onSent, notify }) {
                     <button
                       type="button"
                       onClick={() => appendFormat('*')}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-bold hover:bg-slate-200 cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-bold hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
                     >
                       B
                     </button>
                     <button
                       type="button"
                       onClick={() => appendFormat('_')}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 italic hover:bg-slate-200 cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 italic hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
                     >
                       I
                     </button>
@@ -248,40 +249,27 @@ export default function SingleSend({ devices, onSent, notify }) {
                   Attachment (Optional · Max 16MB)
                 </label>
                 {file ? (
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {file.type?.startsWith('image/') ? (
-                        <ImageIcon size={18} className="text-emerald-600 shrink-0" />
-                      ) : (
-                        <FileText size={18} className="text-emerald-600 shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate">
-                          {file.name}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {(file.size / 1024).toFixed(1)} KB
-                        </div>
-                      </div>
-                    </div>
-                    <Button variant="ghost" size="icon-sm" onClick={() => setFile(null)}>
-                      <X size={15} />
-                    </Button>
-                  </div>
+                  <LocalMediaPreview file={file} onRemove={() => setFile(null)} />
                 ) : (
                   <label className="flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-950/50 hover:border-emerald-500 dark:hover:border-emerald-500/70 transition-colors cursor-pointer text-center">
                     <UploadCloud size={22} className="text-slate-400" />
                     <span className="text-xs font-medium text-slate-700 dark:text-zinc-300">
-                      Click to attach Image, PDF, Excel, or ZIP
+                      Click to attach Image, Video, Audio, PDF, or ZIP
                     </span>
                     <span className="text-[11px] text-slate-400">
-                      JPG, PNG, WEBP, GIF, PDF, DOC, XLS, CSV (up to 16MB)
+                      JPG, PNG, WEBP, MP4, MP3/OGG, PDF, DOC, XLS, CSV (up to 16MB)
                     </span>
                     <input
                       type="file"
-                      hidden
-                      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"
-                      onChange={(e) => setFile(e.target.files?.[0] || null)}
+                      className="sr-only"
+                      accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                      onClick={(e) => {
+                        e.target.value = '';
+                      }}
+                      onChange={(e) => {
+                        const picked = e.target.files?.[0] || null;
+                        if (picked) setFile(picked);
+                      }}
                     />
                   </label>
                 )}

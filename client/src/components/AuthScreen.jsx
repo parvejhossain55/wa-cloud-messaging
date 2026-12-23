@@ -33,7 +33,7 @@ const HIGHLIGHTS = [
   },
 ];
 
-export default function AuthScreen({ onSuccess }) {
+export default function AuthScreen({ allowSignups = true, onSuccess }) {
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -171,36 +171,42 @@ export default function AuthScreen({ onSuccess }) {
             </div>
 
             {/* Segmented Mode Switcher */}
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200/60 dark:border-zinc-800 mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                }}
-                className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError('');
-                }}
-                className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
+            {allowSignups ? (
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200/60 dark:border-zinc-800 mb-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                    mode === 'login'
+                      ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError('');
+                  }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                    mode === 'register'
+                      ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+            ) : (
+              <div className="mb-5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-xs text-slate-600 dark:text-zinc-400">
+                Invite-only mode is enabled. Sign in with an admin-provisioned account.
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'register' && (

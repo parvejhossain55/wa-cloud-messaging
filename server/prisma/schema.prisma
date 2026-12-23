@@ -41,6 +41,8 @@ enum MessageSource {
 enum MessageStatus {
   pending
   sent
+  delivered
+  read
   failed
   received
 }
@@ -49,6 +51,9 @@ enum MediaType {
   none
   image
   document
+  audio
+  video
+  sticker
 }
 
 enum CampaignStatus {
@@ -200,8 +205,13 @@ model Message {
   mediaType         MediaType        @default(none) @map("media_type")
   status        MessageStatus    @default(pending)
   waMessageId   String?          @map("wa_message_id")
+  replyToId     Int?             @map("reply_to_id")
+  replySender   String?          @map("reply_sender")
+  replyPreview  String?          @map("reply_preview")
   errorMessage  String?          @map("error_message")
   sentAt        DateTime?        @map("sent_at")
+  deliveredAt   DateTime?        @map("delivered_at")
+  readAt        DateTime?        @map("read_at")
   createdAt     DateTime         @default(now()) @map("created_at")
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -212,6 +222,7 @@ model Message {
   @@index([userId, direction, status, createdAt])
   @@index([campaignId, status])
   @@index([deviceId])
+  @@index([deviceId, waMessageId])
   @@map("messages")
 }
 
@@ -251,4 +262,16 @@ model WebhookLog {
   @@index([userId, createdAt])
   @@index([deviceId])
   @@map("webhook_logs")
+}
+
+model PlatformSetting {
+  id                  String   @id @default("default")
+  allowSignups        Boolean  @default(true) @map("allow_signups")
+  defaultPlanSlug     String   @default("free") @map("default_plan_slug")
+  announcementEnabled Boolean  @default(false) @map("announcement_enabled")
+  announcementText    String   @default("") @map("announcement_text")
+  announcementTone    String   @default("info") @map("announcement_tone")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
 }

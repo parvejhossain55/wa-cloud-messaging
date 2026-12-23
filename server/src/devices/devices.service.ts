@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { generateApiKey } from '../common/utils/messaging.utils';
-import { CreateDeviceDto, UpdateWebhookDto } from './dto/devices.dto';
+import { CreateDeviceDto, UpdateDeviceDto, UpdateWebhookDto } from './dto/devices.dto';
 
 @Injectable()
 export class DevicesService {
@@ -44,12 +44,9 @@ export class DevicesService {
     return device;
   }
 
-  async create(userId: string, dto: CreateDeviceDto) {
+  async create(userId: string, dto?: CreateDeviceDto) {
     await this.plansService.assertCanCreateDevice(userId);
-    const name = dto.name.trim();
-    if (!name) {
-      throw new BadRequestException('Device name is required');
-    }
+    const name = dto?.name?.trim() || 'WhatsApp Device';
 
     return this.prisma.device.create({
       data: {
@@ -58,6 +55,18 @@ export class DevicesService {
         status: 'disconnected',
         apiKey: generateApiKey(),
       },
+    });
+  }
+
+  async rename(userId: string, deviceId: string, dto: UpdateDeviceDto) {
+    await this.findOwnedOrThrow(userId, deviceId);
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Device name is required');
+    }
+    return this.prisma.device.update({
+      where: { id: deviceId },
+      data: { name },
     });
   }
 

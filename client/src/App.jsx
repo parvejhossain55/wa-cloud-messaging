@@ -6,6 +6,7 @@ import QrModal from './components/QrModal.jsx';
 import Toast from './components/ui/Toast.jsx';
 import Overview from './pages/Overview.jsx';
 import Devices from './pages/Devices.jsx';
+import Inbox from './pages/Inbox.jsx';
 import SingleSend from './pages/SingleSend.jsx';
 import Campaigns from './pages/Campaigns.jsx';
 import Automation from './pages/Automation.jsx';
@@ -14,9 +15,15 @@ import Billing from './pages/Billing.jsx';
 import ApiDocs from './pages/ApiDocs.jsx';
 import Admin from './pages/Admin.jsx';
 
+const ADMIN_RETURN_TOKEN_KEY = 'wa_cloud_admin_return_token';
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [billing, setBilling] = useState(null);
+  const [platformConfig, setPlatformConfig] = useState({ allowSignups: true });
+  const [isImpersonating, setIsImpersonating] = useState(() =>
+    Boolean(sessionStorage.getItem(ADMIN_RETURN_TOKEN_KEY)),
+  );
   const [authChecked, setAuthChecked] = useState(false);
   const [apiError, setApiError] = useState('');
   const [sseConnected, setSseConnected] = useState(false);
@@ -24,6 +31,7 @@ export default function App() {
   const [devices, setDevices] = useState([]);
   const [qrMap, setQrMap] = useState({});
   const [qrDevice, setQrDevice] = useState(null);
+  const [inboxTarget, setInboxTarget] = useState(null);
   const [campaignEvent, setCampaignEvent] = useState(null);
   const [messageEvent, setMessageEvent] = useState(null);
   const [toast, setToast] = useState(null);
@@ -60,6 +68,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    apiRequest('/api/platform/config')
+      .then(setPlatformConfig)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!getToken()) {
       setAuthChecked(true);
       return;
@@ -82,10 +96,12 @@ export default function App() {
       'device:qr': ({ deviceId, qrDataUrl }) => {
         setQrMap((prev) => ({ ...prev, [deviceId]: qrDataUrl }));
       },
-      'device:status': ({ deviceId, status, phone }) => {
+      'device:status': ({ deviceId, status, phone, name }) => {
         setDevices((prev) =>
           prev.map((d) =>
-            d.id === deviceId ? { ...d, status, phone: phone ?? d.phone } : d,
+            d.id === deviceId
+              ? { ...d, status, phone: phone ?? d.phone, name: name ?? d.name }
+              : d,
           ),
         );
         if (status === 'connected') {
@@ -129,7 +145,51 @@ export default function App() {
     }
   }
 
+  function handleStartImpersonation({ token, user: targetUser, billing: targetBilling }) {
+    const currentAdminToken = getToken();
+    if (currentAdminToken && !sessionStorage.getItem(ADMIN_RETURN_TOKEN_KEY)) {
+      sessionStorage.setItem(ADMIN_RETURN_TOKEN_KEY, currentAdminToken);
+    }
+    setToken(token);
+    setUser(targetUser);
+    setBilling(targetBilling);
+    setDevices([]);
+    setIsImpersonating(true);
+    setPage('overview');
+    notify(`Now viewing workspace as ${targetUser.name}`, 'success');
+  }
+
+  async function handleExitImpersonation() {
+    const adminToken = sessionStorage.getItem(ADMIN_RETURN_TOKEN_KEY);
+    sessionStorage.removeItem(ADMIN_RETURN_TOKEN_KEY);
+    setIsImpersonating(false);
+    if (!adminToken) return;
+    setToken(adminToken);
+    try {
+      const me = await apiRequest('/api/auth/me');
+      setUser(me.user);
+      setBilling(me.billing);
+      setPage('admin');
+      notify('Returned to Admin Control Center.', 'success');
+    } catch {
+      handleLogout();
+    }
+  }
+
+  function handleOpenInbox(deviceId, recipient, recipientName = null) {
+    const dev = devices.find((d) => d.id === deviceId);
+    setInboxTarget({
+      deviceId,
+      deviceName: dev?.name || null,
+      recipient,
+      recipientName,
+    });
+    setPage('inbox');
+  }
+
   function handleLogout() {
+    sessionStorage.removeItem(ADMIN_RETURN_TOKEN_KEY);
+    setIsImpersonating(false);
     setToken('');
     setUser(null);
     setBilling(null);
@@ -151,6 +211,7 @@ export default function App() {
   if (!user) {
     return (
       <AuthScreen
+        allowSignups={platformConfig.allowSignups !== false}
         onSuccess={({ user: u, billing: b }) => {
           setUser(u);
           setBilling(b);
@@ -175,6 +236,9 @@ export default function App() {
         onLogout={handleLogout}
         sseConnected={sseConnected}
         apiError={apiError}
+        platformConfig={platformConfig}
+        isImpersonating={isImpersonating}
+        onExitImpersonation={handleExitImpersonation}
       >
         {page === 'overview' && (
           <Overview
@@ -198,6 +262,14 @@ export default function App() {
             notify={notify}
           />
         )}
+        {page === 'inbox' && (
+          <Inbox
+            devices={devices}
+            initialTarget={inboxTarget}
+            messageEvent={messageEvent}
+            notify={notify}
+          />
+        )}
         {page === 'single' && (
           <SingleSend devices={devices} onSent={refreshBilling} notify={notify} />
         )}
@@ -213,13 +285,24 @@ export default function App() {
           <Automation devices={devices} onChanged={refreshBilling} notify={notify} />
         )}
         {page === 'logs' && (
-          <Logs devices={devices} messageEvent={messageEvent} notify={notify} />
+          <Logs
+            devices={devices}
+            messageEvent={messageEvent}
+            onOpenInbox={handleOpenInbox}
+            notify={notify}
+          />
         )}
         {page === 'billing' && (
           <Billing billing={billing} onUpdated={setBilling} notify={notify} />
         )}
         {page === 'api' && <ApiDocs devices={devices} notify={notify} />}
-        {page === 'admin' && user.role === 'admin' && <Admin notify={notify} />}
+        {page === 'admin' && user.role === 'admin' && (
+          <Admin
+            onImpersonate={handleStartImpersonation}
+            onPlatformConfigChange={(cfg) => setPlatformConfig(cfg)}
+            notify={notify}
+          />
+        )}
       </AppShell>
 
       <QrModal

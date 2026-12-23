@@ -29,17 +29,46 @@
   }
 }
 
-/* Subtle WhatsApp chat preview wallpaper */
-.wa-wallpaper {
-  background-color: #efeae2;
-  background-image: radial-gradient(rgba(17, 27, 33, 0.06) 1px, transparent 1px);
-  background-size: 16px 16px;
+/* Harmonized WhatsApp chat doodle wallpaper aligned with Slate (light) & Zinc (dark) SaaS surfaces */
+.wa-wallpaper,
+.wa-chat-wallpaper {
+  background-color: #f3f0ea;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220' fill='none' stroke='%23475569' stroke-opacity='0.075' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 30h22a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H31l-7 6V30z'/%3E%3Ccircle cx='106' cy='38' r='11'/%3E%3Cpath d='M102 36h.01M110 36h.01M102 42c2 2.5 6 2.5 8 0'/%3E%3Cpath d='M168 28l18 8-18 8 4-8-4-8z'/%3E%3Crect x='26' y='98' width='26' height='18' rx='3'/%3E%3Ccircle cx='39' cy='107' r='4'/%3E%3Cpath d='M98 106l6-12 6 12 13 2-9 9 2 13-12-6-12 6 2-13-9-9 13-2z'/%3E%3Cpath d='M174 96v18a5 5 0 1 1-4-4.9V99l14-3v15a5 5 0 1 1-4-4.9'/%3E%3Cpath d='M36 172c-4-4-10-4-13 0-3 4 0 10 13 18 13-8 16-14 13-18-3-4-9-4-13 0z'/%3E%3Cpath d='M96 174a16 16 0 0 1 22 0M101 180a9 9 0 0 1 12 0M107 186h.01'/%3E%3Crect x='164' y='162' width='22' height='32' rx='4'/%3E%3Cpath d='M173 189h4'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
 }
 
-.dark .wa-wallpaper {
-  background-color: #0b141a;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: 16px 16px;
+.dark .wa-wallpaper,
+.dark .wa-chat-wallpaper {
+  background-color: #0b0d10;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220' fill='none' stroke='%23a1a1aa' stroke-opacity='0.055' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 30h22a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H31l-7 6V30z'/%3E%3Ccircle cx='106' cy='38' r='11'/%3E%3Cpath d='M102 36h.01M110 36h.01M102 42c2 2.5 6 2.5 8 0'/%3E%3Cpath d='M168 28l18 8-18 8 4-8-4-8z'/%3E%3Crect x='26' y='98' width='26' height='18' rx='3'/%3E%3Ccircle cx='39' cy='107' r='4'/%3E%3Cpath d='M98 106l6-12 6 12 13 2-9 9 2 13-12-6-12 6 2-13-9-9 13-2z'/%3E%3Cpath d='M174 96v18a5 5 0 1 1-4-4.9V99l14-3v15a5 5 0 1 1-4-4.9'/%3E%3Cpath d='M36 172c-4-4-10-4-13 0-3 4 0 10 13 18 13-8 16-14 13-18-3-4-9-4-13 0z'/%3E%3Cpath d='M96 174a16 16 0 0 1 22 0M101 180a9 9 0 0 1 12 0M107 186h.01'/%3E%3Crect x='164' y='162' width='22' height='32' rx='4'/%3E%3Cpath d='M173 189h4'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+}
+
+/* Slim subtle scrollbars */
+.wa-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.wa-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wa-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+
+.dark .wa-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.35);
+}
+
+.wa-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.55);
+}
+
+.dark .wa-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.55);
 }
 
 /* Safe area bottom padding for mobile bottom bar */

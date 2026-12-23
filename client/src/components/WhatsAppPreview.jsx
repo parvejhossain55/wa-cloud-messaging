@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCheck, FileText, Phone, Video } from 'lucide-react';
+import { detectLocalMediaKind } from './inbox/inboxUtils.js';
 
 export default function WhatsAppPreview({
   recipient,
@@ -8,20 +9,21 @@ export default function WhatsAppPreview({
   file,
   subtitle = 'Live Message Preview',
 }) {
-  const [imageUrl, setImageUrl] = useState(null);
+  const [mediaUrl, setMediaUrl] = useState(null);
+  const fileKind = useMemo(() => detectLocalMediaKind(file), [file]);
 
   useEffect(() => {
-    if (!file || !file.type?.startsWith('image/')) {
-      setImageUrl(null);
+    if (!file || (fileKind !== 'image' && fileKind !== 'video' && fileKind !== 'audio')) {
+      setMediaUrl(null);
       return;
     }
     const url = URL.createObjectURL(file);
-    setImageUrl(url);
+    setMediaUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [file, fileKind]);
 
   const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const isDoc = Boolean(file && !file.type?.startsWith('image/'));
+  const isDoc = Boolean(file && fileKind === 'document');
 
   return (
     <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-zinc-800 shadow-sm bg-white dark:bg-zinc-900">
@@ -56,13 +58,29 @@ export default function WhatsAppPreview({
 
         <div className="flex justify-end">
           <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-[#d9fdd3] dark:bg-emerald-900/90 text-slate-900 dark:text-zinc-100 shadow-xs overflow-hidden">
-            {imageUrl && (
+            {fileKind === 'image' && mediaUrl && (
               <div className="p-1.5 pb-0">
                 <img
-                  src={imageUrl}
+                  src={mediaUrl}
                   alt="Attachment preview"
                   className="w-full max-h-48 object-cover rounded-xl"
                 />
+              </div>
+            )}
+
+            {fileKind === 'video' && mediaUrl && (
+              <div className="p-1.5 pb-0">
+                <video
+                  src={mediaUrl}
+                  controls
+                  className="w-full max-h-48 rounded-xl bg-black"
+                />
+              </div>
+            )}
+
+            {fileKind === 'audio' && mediaUrl && (
+              <div className="p-2 pb-0">
+                <audio src={mediaUrl} controls className="w-full h-9" />
               </div>
             )}
 

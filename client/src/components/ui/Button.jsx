@@ -2,9 +2,9 @@ import React from 'react';
 
 const VARIANTS = {
   primary:
-    'bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 shadow-xs shadow-emerald-600/20 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400',
+    'bg-emerald-600 text-white hover:bg-emerald-500 active:bg-emerald-700 ring-1 ring-inset ring-white/15 shadow-xs shadow-emerald-950/20',
   secondary:
-    'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 shadow-2xs dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800 dark:hover:bg-zinc-800',
+    'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 shadow-2xs dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800 dark:hover:bg-zinc-800/90 dark:hover:border-zinc-700 dark:hover:text-white',
   ghost:
     'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100',
   danger:

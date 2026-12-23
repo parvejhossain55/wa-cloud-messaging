@@ -50,6 +50,7 @@ export interface SendMessageInput {
   mediaKey?: string | null;
   mediaType?: MediaType;
   mediaOriginalName?: string | null;
+  replyToMessageId?: number | null;
   source?: MessageSource;
   campaignId?: number | null;
   existingMessageId?: number | null;
@@ -61,6 +62,7 @@ export interface SendMessageInput {
 export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(WhatsappService.name);
   private readonly runtime = new Map<string, RuntimeEntry>();
+  private readonly lidToPhone = new Map<string, string>();
   private readonly jidCache = new Map<
     string,
     { jid: string; exists: boolean; expiresAt: number }
@@ -146,9 +148,14 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
 
     try {
       const results = await sock.onWhatsApp(phoneDigits);
-      const first = Array.isArray(results) ? results[0] : undefined;
+      const first = Array.isArray(results) ? (results[0] as any) : undefined;
       const exists = Boolean(first?.exists);
       const jid = first?.jid || toWhatsAppJid(phoneDigits);
+
+      if (exists && first?.lid) {
+        const lidKey = String(first.lid).split('@')[0].split(':')[0];
+        if (lidKey) this.lidToPhone.set(lidKey, phoneDigits);
+      }
 
       this.jidCache.set(cacheKey, {
         jid,
@@ -213,6 +220,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     deviceId: string,
     status: DeviceStatus,
     phone?: string | null,
+    name?: string,
   ) {
     const existing = this.runtime.get(deviceId);
     const entry: RuntimeEntry = existing || {
@@ -236,6 +244,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         data: {
           status,
           ...(phone !== undefined ? { phone } : {}),
+          ...(name !== undefined ? { name } : {}),
         },
       })
       .catch(() => {});
@@ -244,19 +253,146 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       deviceId,
       status,
       phone: entry.phone,
+      ...(name !== undefined ? { name } : {}),
     });
+  }
+
+  private unwrapMessageContent(rawMessage: any): any {
+    let msg = rawMessage;
+    for (let depth = 0; depth < 5 && msg; depth++) {
+      if (msg.ephemeralMessage?.message) {
+        msg = msg.ephemeralMessage.message;
+      } else if (msg.viewOnceMessage?.message) {
+        msg = msg.viewOnceMessage.message;
+      } else if (msg.viewOnceMessageV2?.message) {
+        msg = msg.viewOnceMessageV2.message;
+      } else if (msg.viewOnceMessageV2Extension?.message) {
+        msg = msg.viewOnceMessageV2Extension.message;
+      } else if (msg.documentWithCaptionMessage?.message) {
+        msg = msg.documentWithCaptionMessage.message;
+      } else if (msg.editedMessage?.message) {
+        msg = msg.editedMessage.message;
+      } else {
+        break;
+      }
+    }
+    return msg;
   }
 
   private extractIncomingText(message: any): string {
     if (!message) return '';
-    return (
-      message.conversation ||
-      message.extendedTextMessage?.text ||
-      message.imageMessage?.caption ||
-      message.videoMessage?.caption ||
-      message.documentMessage?.caption ||
-      ''
-    );
+    if (message.conversation) return message.conversation;
+    if (message.extendedTextMessage?.text) return message.extendedTextMessage.text;
+    if (message.imageMessage?.caption) return message.imageMessage.caption;
+    if (message.videoMessage?.caption) return message.videoMessage.caption;
+    if (message.documentMessage?.caption) return message.documentMessage.caption;
+    if (message.buttonsResponseMessage?.selectedDisplayText) {
+      return message.buttonsResponseMessage.selectedDisplayText;
+    }
+    if (message.listResponseMessage?.title) {
+      return message.listResponseMessage.title;
+    }
+    if (message.locationMessage) {
+      const loc = message.locationMessage;
+      return loc.name
+        ? `[Location] ${loc.name}`
+        : `[Location] ${loc.degreesLatitude}, ${loc.degreesLongitude}`;
+    }
+    if (message.contactMessage?.displayName) {
+      return `[Contact] ${message.contactMessage.displayName}`;
+    }
+    return '';
+  }
+
+  private detectIncomingMedia(message: any): {
+    mediaType: MediaType;
+    mimetype: string;
+    originalName: string;
+    fileLength: number;
+  } | null {
+    if (!message) return null;
+
+    if (message.imageMessage) {
+      const m = message.imageMessage;
+      const mime = m.mimetype || 'image/jpeg';
+      const ext = mime.includes('png') ? '.png' : mime.includes('webp') ? '.webp' : '.jpg';
+      return {
+        mediaType: 'image',
+        mimetype: mime,
+        originalName: `whatsapp-image${ext}`,
+        fileLength: Number(m.fileLength || 0),
+      };
+    }
+
+    if (message.documentMessage) {
+      const m = message.documentMessage;
+      const mime = m.mimetype || 'application/octet-stream';
+      return {
+        mediaType: 'document',
+        mimetype: mime,
+        originalName: m.fileName || 'whatsapp-document.pdf',
+        fileLength: Number(m.fileLength || 0),
+      };
+    }
+
+    if (message.audioMessage) {
+      const m = message.audioMessage;
+      const mime = m.mimetype || 'audio/ogg';
+      const ext = mime.includes('mpeg') || mime.includes('mp3') ? '.mp3' : mime.includes('mp4') ? '.m4a' : '.ogg';
+      return {
+        mediaType: 'audio',
+        mimetype: mime,
+        originalName: m.ptt ? `voice-note${ext}` : `audio${ext}`,
+        fileLength: Number(m.fileLength || 0),
+      };
+    }
+
+    if (message.videoMessage) {
+      const m = message.videoMessage;
+      return {
+        mediaType: 'video',
+        mimetype: m.mimetype || 'video/mp4',
+        originalName: 'whatsapp-video.mp4',
+        fileLength: Number(m.fileLength || 0),
+      };
+    }
+
+    if (message.stickerMessage) {
+      const m = message.stickerMessage;
+      return {
+        mediaType: 'sticker',
+        mimetype: m.mimetype || 'image/webp',
+        originalName: 'sticker.webp',
+        fileLength: Number(m.fileLength || 0),
+      };
+    }
+
+    return null;
+  }
+
+  private isNonChatNoise(message: any): boolean {
+    if (!message || typeof message !== 'object') return true;
+    const keys = Object.keys(message).filter((k) => k !== 'messageContextInfo');
+    if (keys.length === 0) return true;
+    const noiseOnly = new Set([
+      'protocolMessage',
+      'senderKeyDistributionMessage',
+      'reactionMessage',
+      'pollUpdateMessage',
+      'keepInChatMessage',
+      'pinInChatMessage',
+      'encReactionMessage',
+    ]);
+    return keys.every((k) => noiseOnly.has(k));
+  }
+
+  private rememberLidMapping(lid?: string | null, pn?: string | null) {
+    if (!lid || !pn) return;
+    const lidClean = String(lid).split('@')[0].split(':')[0].replace(/\D/g, '');
+    const pnClean = String(pn).split('@')[0].split(':')[0].replace(/\D/g, '');
+    if (lidClean && pnClean && pnClean.length >= 7 && pnClean.length <= 15) {
+      this.lidToPhone.set(lidClean, pnClean);
+    }
   }
 
   private async resolveIncomingSender(
@@ -267,7 +403,9 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     const altJid: string = msg.key?.remoteJidAlt || msg.key?.participantAlt || '';
 
     if (altJid && altJid.endsWith('@s.whatsapp.net')) {
-      return { senderPhone: altJid.split('@')[0].split(':')[0], isLid: false };
+      const pn = altJid.split('@')[0].split(':')[0];
+      if (remoteJid.endsWith('@lid')) this.rememberLidMapping(remoteJid, pn);
+      return { senderPhone: pn, isLid: false };
     }
 
     if (remoteJid.endsWith('@s.whatsapp.net')) {
@@ -275,7 +413,15 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     }
 
     if (remoteJid.endsWith('@lid')) {
-      // Try Baileys v7 LID -> Phone Number mapping store
+      const lidDigits = remoteJid.split('@')[0].split(':')[0];
+
+      // 1. Check in-memory LID -> Phone mapping cache
+      const cachedPn = this.lidToPhone.get(lidDigits);
+      if (cachedPn) {
+        return { senderPhone: cachedPn, isLid: false };
+      }
+
+      // 2. Try Baileys v7 LID -> Phone Number mapping store
       try {
         const lidMapping = (sock as any)?.signalRepository?.lidMapping;
         if (lidMapping && typeof lidMapping.getPNForLID === 'function') {
@@ -283,6 +429,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
           if (typeof pnJid === 'string' && pnJid.trim()) {
             const digits = pnJid.split('@')[0].split(':')[0].replace(/\D/g, '');
             if (digits) {
+              this.lidToPhone.set(lidDigits, digits);
               return { senderPhone: digits, isLid: false };
             }
           }
@@ -292,7 +439,6 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       }
 
       // Preserve the @lid suffix so replies can still route directly back to this user
-      const lidDigits = remoteJid.split('@')[0].split(':')[0];
       return { senderPhone: `${lidDigits}@lid`, isLid: true };
     }
 
@@ -304,16 +450,121 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     if (!remoteJid || msg.key?.fromMe) return;
     if (remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') return;
 
+    const unwrapped = this.unwrapMessageContent(msg.message);
+    if (this.isNonChatNoise(unwrapped)) return;
+
     const entry = this.runtime.get(deviceId);
     const { senderPhone } = await this.resolveIncomingSender(entry?.sock || null, msg);
-    const text = this.extractIncomingText(msg.message).trim();
+    const text = this.extractIncomingText(unwrapped).trim();
+    const mediaInfo = this.detectIncomingMedia(unwrapped);
+
+    // Skip if neither text nor supported media is present
+    if (!text && !mediaInfo) return;
+
     const pushName: string | null = msg.pushName || null;
     const waMsgId: string | null = msg.key?.id || null;
+
+    let mediaKey: string | null = null;
+    let mediaOriginalName: string | null = mediaInfo?.originalName || null;
+    let mediaType: MediaType = mediaInfo?.mediaType || 'none';
+
+    // Download actual inbound media from WhatsApp and persist to S3 / MinIO (up to 16MB)
+    if (mediaInfo && entry?.sock && mediaInfo.fileLength <= 16 * 1024 * 1024) {
+      try {
+        const baileys = await this.loadBaileys();
+        const normalizedMsg = { ...msg, message: unwrapped };
+        const buf = (await baileys.downloadMediaMessage(
+          normalizedMsg,
+          'buffer',
+          {},
+          {
+            logger: pino({ level: 'silent' }),
+            reuploadRequest: entry.sock.updateMediaMessage,
+          },
+        )) as Buffer;
+
+        if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= 16 * 1024 * 1024) {
+          const uploaded = await this.storage.uploadBuffer(
+            userId,
+            buf,
+            mediaInfo.originalName,
+            mediaInfo.mimetype,
+            'inbound',
+          );
+          mediaKey = uploaded.key;
+          mediaOriginalName = uploaded.originalName;
+        }
+      } catch (err) {
+        this.logger.warn(
+          `[incoming media] Could not download ${mediaInfo.mediaType} on device ${deviceId}: ${(err as Error).message}`,
+        );
+      }
+    }
 
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
       select: { id: true, name: true, phone: true, webhookUrl: true, webhookSecret: true },
     });
+
+    // Capture inbound WhatsApp quoted reply metadata if present
+    let replyToId: number | null = null;
+    let replySender: string | null = null;
+    let replyPreview: string | null = null;
+    const ctxInfo =
+      unwrapped?.extendedTextMessage?.contextInfo ||
+      unwrapped?.imageMessage?.contextInfo ||
+      unwrapped?.videoMessage?.contextInfo ||
+      unwrapped?.audioMessage?.contextInfo ||
+      unwrapped?.documentMessage?.contextInfo ||
+      unwrapped?.stickerMessage?.contextInfo ||
+      null;
+
+    if (ctxInfo?.stanzaId || ctxInfo?.quotedMessage) {
+      if (ctxInfo.stanzaId) {
+        const quotedRow = await this.prisma.message.findFirst({
+          where: { userId, deviceId, waMessageId: ctxInfo.stanzaId },
+          orderBy: { id: 'desc' },
+          select: {
+            id: true,
+            direction: true,
+            recipientName: true,
+            body: true,
+            mediaType: true,
+            mediaOriginalName: true,
+          },
+        });
+        if (quotedRow) {
+          replyToId = quotedRow.id;
+          replySender =
+            quotedRow.direction === 'outbound'
+              ? 'You'
+              : quotedRow.recipientName || pushName || senderPhone;
+          replyPreview = this.formatQuotedSnippet(quotedRow);
+        }
+      }
+      if (!replyPreview && ctxInfo.quotedMessage) {
+        const qUnwrapped = this.unwrapMessageContent(ctxInfo.quotedMessage);
+        const qText = this.extractIncomingText(qUnwrapped).trim();
+        const qMedia = this.detectIncomingMedia(qUnwrapped);
+        if (qText) {
+          replyPreview = qText.slice(0, 140);
+        } else if (qMedia) {
+          replyPreview =
+            qMedia.mediaType === 'audio'
+              ? 'Voice message'
+              : qMedia.mediaType === 'image'
+              ? 'Photo'
+              : qMedia.mediaType === 'video'
+              ? 'Video'
+              : qMedia.mediaType === 'sticker'
+              ? 'Sticker'
+              : qMedia.originalName || 'Document';
+        }
+        if (!replySender && replyPreview) {
+          replySender = pushName || senderPhone;
+        }
+      }
+    }
 
     const saved = await this.prisma.message.create({
       data: {
@@ -323,7 +574,13 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         source: 'incoming',
         recipient: senderPhone,
         recipientName: pushName,
-        body: text || '[media/non-text message]',
+        body: text || null,
+        mediaKey,
+        mediaOriginalName,
+        mediaType,
+        replyToId,
+        replySender,
+        replyPreview,
         status: 'received',
         waMessageId: waMsgId,
         sentAt: new Date(),
@@ -333,6 +590,8 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     this.events.emitToUser(userId, 'message:incoming', {
       ...saved,
       deviceName: device?.name || null,
+      devicePhone: device?.phone || null,
+      campaignName: null,
       from: senderPhone,
       pushName,
       text,
@@ -389,6 +648,8 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
             from: senderPhone,
             pushName,
             text,
+            mediaType,
+            mediaOriginalName,
             waMessageId: waMsgId,
             timestamp: new Date().toISOString(),
           },
@@ -400,6 +661,71 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
           removeOnFail: 500,
         },
       );
+    }
+  }
+
+  private async handleMessageReceiptUpdate(
+    userId: string,
+    deviceId: string,
+    updates: Array<{ key: any; update: any }>,
+  ) {
+    const rank: Record<string, number> = {
+      pending: 0,
+      sent: 1,
+      delivered: 2,
+      read: 3,
+    };
+
+    for (const item of updates) {
+      const waMsgId: string | undefined = item?.key?.id;
+      const numericStatus: number | undefined = item?.update?.status;
+      if (!waMsgId || typeof numericStatus !== 'number') continue;
+
+      // Baileys WAMessageStatus: 2 = SERVER_ACK (sent), 3 = DELIVERY_ACK (delivered), 4/5 = READ/PLAYED (read)
+      let targetStatus: 'sent' | 'delivered' | 'read' | null = null;
+      if (numericStatus >= 4) targetStatus = 'read';
+      else if (numericStatus === 3) targetStatus = 'delivered';
+      else if (numericStatus === 2) targetStatus = 'sent';
+      if (!targetStatus) continue;
+
+      const existing = await this.prisma.message.findFirst({
+        where: { deviceId, waMessageId: waMsgId, direction: 'outbound' },
+        select: { id: true, status: true, deliveredAt: true, readAt: true },
+      });
+      if (!existing) continue;
+
+      const curRank = rank[existing.status] ?? -1;
+      const nextRank = rank[targetStatus] ?? -1;
+      if (nextRank <= curRank) continue;
+
+      const now = new Date();
+      const updated = await this.prisma.message.update({
+        where: { id: existing.id },
+        data: {
+          status: targetStatus,
+          ...(targetStatus === 'delivered' && !existing.deliveredAt
+            ? { deliveredAt: now }
+            : {}),
+          ...(targetStatus === 'read'
+            ? {
+                deliveredAt: existing.deliveredAt || now,
+                readAt: existing.readAt || now,
+              }
+            : {}),
+        },
+        include: {
+          device: { select: { name: true, phone: true } },
+          campaign: { select: { name: true } },
+        },
+      });
+
+      const { device, campaign, ...rest } = updated;
+      this.events.emitToUser(userId, 'message:update', {
+        ...rest,
+        deviceName: device?.name || null,
+        devicePhone: device?.phone || null,
+        campaignName: campaign?.name || null,
+      });
     }
   }
 
@@ -485,7 +811,30 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       if (connection === 'open') {
         const rawId = sock.user?.id || '';
         const phone = rawId.split('@')[0].split(':')[0] || null;
-        await this.updateDeviceState(userId, deviceId, 'connected', phone);
+        const waProfileName = String(
+          sock.user?.name || (sock.authState?.creds as any)?.me?.name || '',
+        )
+          .trim()
+          .slice(0, 100);
+
+        let autoName: string | undefined;
+        try {
+          const current = await this.prisma.device.findUnique({
+            where: { id: deviceId },
+            select: { name: true },
+          });
+          if (
+            !current?.name ||
+            current.name === 'WhatsApp Device' ||
+            current.name === 'Pending Pairing'
+          ) {
+            autoName = waProfileName || (phone ? `+${phone}` : undefined);
+          }
+        } catch {
+          // ignore
+        }
+
+        await this.updateDeviceState(userId, deviceId, 'connected', phone, autoName);
       }
 
       if (connection === 'close') {
@@ -517,6 +866,29 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         this.handleIncomingMessage(userId, deviceId, msg).catch((err) => {
           this.logger.error(`[incoming] Error on device ${deviceId}: ${err.message}`);
         });
+      }
+    });
+
+    sock.ev.on('messages.update', async (updates) => {
+      if (!Array.isArray(updates) || !updates.length) return;
+      this.handleMessageReceiptUpdate(userId, deviceId, updates).catch((err) => {
+        this.logger.error(`[receipt] Error on device ${deviceId}: ${err.message}`);
+      });
+    });
+
+    sock.ev.on('contacts.upsert', (contacts: any[]) => {
+      for (const c of contacts || []) {
+        if (c?.lid && c?.id?.endsWith('@s.whatsapp.net')) {
+          this.rememberLidMapping(c.lid, c.id);
+        } else if (c?.id?.endsWith('@lid') && c?.phoneNumber) {
+          this.rememberLidMapping(c.id, c.phoneNumber);
+        }
+      }
+    });
+
+    (sock.ev as any).on('lid-mapping.update', (mapping: any) => {
+      if (mapping?.lid && mapping?.pn) {
+        this.rememberLidMapping(mapping.lid, mapping.pn);
       }
     });
   }
@@ -561,6 +933,21 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     this.runtime.delete(deviceId);
   }
 
+  private formatQuotedSnippet(msg: {
+    body?: string | null;
+    mediaType?: string | null;
+    mediaOriginalName?: string | null;
+  }): string {
+    const cleanText = (msg.body || '').trim();
+    if (cleanText) return cleanText.split('\n')[0].slice(0, 140);
+    if (msg.mediaType === 'audio') return 'Voice message';
+    if (msg.mediaType === 'image') return 'Photo';
+    if (msg.mediaType === 'video') return 'Video';
+    if (msg.mediaType === 'sticker') return 'Sticker';
+    if (msg.mediaType === 'document') return msg.mediaOriginalName || 'Document';
+    return 'Message';
+  }
+
   async sendMessage(input: SendMessageInput) {
     const {
       userId,
@@ -571,6 +958,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       mediaKey = null,
       mediaType = 'none',
       mediaOriginalName = null,
+      replyToMessageId = null,
       source = 'single',
       campaignId = null,
       existingMessageId = null,
@@ -591,6 +979,57 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       await this.plansService.assertCanSendMessage(userId, 1);
     }
 
+    let resolvedRecipientName = recipientName;
+    if (!resolvedRecipientName && !existingMessageId) {
+      const known = await this.prisma.message.findFirst({
+        where: {
+          userId,
+          recipient: phone,
+          recipientName: { not: null },
+        },
+        orderBy: { id: 'desc' },
+        select: { recipientName: true },
+      });
+      if (known?.recipientName) {
+        resolvedRecipientName = known.recipientName;
+      }
+    }
+
+    let quotedOriginal: {
+      id: number;
+      waMessageId: string | null;
+      direction: string;
+      recipientName: string | null;
+      recipient: string;
+      body: string | null;
+      mediaType: MediaType;
+      mediaOriginalName: string | null;
+    } | null = null;
+
+    if (replyToMessageId && !existingMessageId) {
+      quotedOriginal = await this.prisma.message.findFirst({
+        where: { id: replyToMessageId, userId, deviceId },
+        select: {
+          id: true,
+          waMessageId: true,
+          direction: true,
+          recipientName: true,
+          recipient: true,
+          body: true,
+          mediaType: true,
+          mediaOriginalName: true,
+        },
+      });
+    }
+
+    const replyToId = quotedOriginal?.id || null;
+    const replySender = quotedOriginal
+      ? quotedOriginal.direction === 'outbound'
+        ? 'You'
+        : quotedOriginal.recipientName || resolvedRecipientName || quotedOriginal.recipient
+      : null;
+    const replyPreview = quotedOriginal ? this.formatQuotedSnippet(quotedOriginal) : null;
+
     let messageId = existingMessageId;
     if (!messageId) {
       const created = await this.prisma.message.create({
@@ -601,11 +1040,14 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
           direction: 'outbound',
           source,
           recipient: phone,
-          recipientName,
+          recipientName: resolvedRecipientName,
           body: text || null,
           mediaKey,
           mediaOriginalName,
           mediaType,
+          replyToId,
+          replySender,
+          replyPreview,
           status: 'pending',
         },
       });
@@ -615,13 +1057,18 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     const emitFullMessageUpdate = async (id: number) => {
       const full = await this.prisma.message.findUnique({
         where: { id },
-        include: { device: { select: { name: true } } },
+        include: {
+          device: { select: { name: true, phone: true } },
+          campaign: { select: { name: true } },
+        },
       });
       if (full) {
-        const { device, ...rest } = full;
+        const { device, campaign, ...rest } = full;
         this.events.emitToUser(userId, 'message:update', {
           ...rest,
           deviceName: device?.name || null,
+          devicePhone: device?.phone || null,
+          campaignName: campaign?.name || null,
         });
       }
     };
@@ -658,6 +1105,29 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
           image: buffer,
           caption: text || undefined,
         };
+      } else if (mediaType === 'video' && mediaKey) {
+        const buffer = await this.storage.getBuffer(mediaKey);
+        content = {
+          video: buffer,
+          caption: text || undefined,
+        };
+      } else if (mediaType === 'audio' && mediaKey) {
+        const buffer = await this.storage.getBuffer(mediaKey);
+        const lowerName = (mediaOriginalName || mediaKey).toLowerCase();
+        const isVoiceNote =
+          lowerName.startsWith('voice-note-') || lowerName.endsWith('.ogg');
+        const audioMime = lowerName.endsWith('.ogg')
+          ? 'audio/ogg; codecs=opus'
+          : lowerName.endsWith('.webm')
+          ? 'audio/webm'
+          : lowerName.endsWith('.wav')
+          ? 'audio/wav'
+          : 'audio/mp4';
+        content = {
+          audio: buffer,
+          mimetype: audioMime,
+          ptt: isVoiceNote,
+        };
       } else if (mediaType === 'document' && mediaKey) {
         const buffer = await this.storage.getBuffer(mediaKey);
         content = {
@@ -672,7 +1142,23 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         content = { text };
       }
 
-      const sent = await entry.sock.sendMessage(jid, content);
+      const sendOptions =
+        quotedOriginal?.waMessageId
+          ? {
+              quoted: {
+                key: {
+                  remoteJid: jid,
+                  fromMe: quotedOriginal.direction === 'outbound',
+                  id: quotedOriginal.waMessageId,
+                },
+                message: {
+                  conversation: quotedOriginal.body || replyPreview || '',
+                },
+              },
+            }
+          : undefined;
+
+      const sent = await entry.sock.sendMessage(jid, content, sendOptions as any);
       const waMessageId = sent?.key?.id || null;
 
       await this.prisma.message.update({

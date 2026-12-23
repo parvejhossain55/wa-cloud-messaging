@@ -14,6 +14,7 @@ import { CampaignsModule } from './campaigns/campaigns.module';
 import { AutomationModule } from './automation/automation.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { HealthModule } from './health/health.module';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { HealthModule } from './health/health.module';
     AutomationModule,
     PublicApiModule,
     HealthModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

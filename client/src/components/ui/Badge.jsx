@@ -19,6 +19,8 @@ const STATUS_TO_TONE = {
   connected: 'green',
   completed: 'green',
   sent: 'green',
+  delivered: 'green',
+  read: 'blue',
   active: 'green',
   running: 'blue',
   received: 'blue',

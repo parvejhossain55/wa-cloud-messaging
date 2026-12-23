@@ -5,23 +5,23 @@ import {
   Send,
   RotateCcw,
   Download,
-  ExternalLink,
-  FileText,
-  ArrowUpRight,
-  ArrowDownLeft,
+  ArrowRight,
   AlertCircle,
   Lock,
-  MessageSquare,
+  MessagesSquare,
+  Check,
+  Clock,
 } from 'lucide-react';
 import { apiRequest, getMediaUrl } from '../../lib/api.js';
 import { formatContactDisplay, getInitials } from '../../lib/format.js';
 import Button from '../ui/Button.jsx';
 import Badge from '../ui/Badge.jsx';
+import MediaAttachment from './MediaAttachment.jsx';
 
 export default function MessageDetailDrawer({
   message,
   onClose,
-  onOpenChat,
+  onOpenInbox,
   onSuccess,
   notify,
 }) {
@@ -45,9 +45,14 @@ export default function MessageDetailDrawer({
   if (!message) return null;
 
   const contact = formatContactDisplay(message.recipient);
+  const isInbound = message.direction === 'inbound';
   const hasMedia = message.mediaType && message.mediaType !== 'none' && message.mediaKey;
-  const mediaPreviewUrl = hasMedia ? getMediaUrl(message.id, false) : null;
-  const mediaDownloadUrl = hasMedia ? getMediaUrl(message.id, true) : null;
+  const fromLabel = isInbound
+    ? message.recipientName || `${contact.flag} ${contact.display}`
+    : message.deviceName || 'WhatsApp Device';
+  const toLabel = isInbound
+    ? message.deviceName || 'WhatsApp Device'
+    : message.recipientName || `${contact.flag} ${contact.display}`;
 
   function copy(text, label) {
     navigator.clipboard.writeText(text);
@@ -89,6 +94,55 @@ export default function MessageDetailDrawer({
     }
   }
 
+  // Delivery Lifecycle Timeline Steps
+  const timelineSteps = isInbound
+    ? [
+        {
+          label: 'Received from WhatsApp',
+          time: message.createdAt,
+          done: true,
+          tone: 'blue',
+        },
+      ]
+    : [
+        {
+          label: 'Queued / Created',
+          time: message.createdAt,
+          done: true,
+          tone: 'green',
+        },
+        message.status === 'failed'
+          ? {
+              label: 'Delivery Failed',
+              time: message.createdAt,
+              done: true,
+              tone: 'red',
+              note: message.errorMessage,
+            }
+          : {
+              label: 'Sent to WhatsApp Server',
+              time: message.sentAt,
+              done: ['sent', 'delivered', 'read'].includes(message.status),
+              tone: 'green',
+            },
+        ...(message.status !== 'failed'
+          ? [
+              {
+                label: 'Delivered to Recipient Phone',
+                time: message.deliveredAt,
+                done: ['delivered', 'read'].includes(message.status),
+                tone: 'green',
+              },
+              {
+                label: 'Read by Recipient',
+                time: message.readAt,
+                done: message.status === 'read',
+                tone: 'blue',
+              },
+            ]
+          : []),
+      ];
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs"
@@ -120,7 +174,7 @@ export default function MessageDetailDrawer({
                 )}
                 <button
                   type="button"
-                  onClick={() => copy(message.recipient, 'Contact ID')}
+                  onClick={() => copy(message.recipient, 'Contact')}
                   className="p-0.5 hover:text-slate-800 dark:hover:text-zinc-200 cursor-pointer"
                   title="Copy"
                 >
@@ -137,126 +191,135 @@ export default function MessageDetailDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Status Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                tone={message.direction === 'inbound' ? 'blue' : 'green'}
-                label={message.direction === 'inbound' ? 'Inbound' : 'Outbound'}
-              />
-              <Badge status={message.status} dot />
-              <Badge tone="gray" label={message.source} />
+          {/* Explicit From -> To Flow Banner */}
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-zinc-950/80 border border-slate-200/80 dark:border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge
+                  tone={isInbound ? 'blue' : 'green'}
+                  label={isInbound ? 'Inbound' : 'Outbound'}
+                />
+                <Badge status={message.status} dot />
+                <Badge tone="gray" label={message.campaignName ? `Campaign: ${message.campaignName}` : message.source} />
+              </div>
+              {onOpenInbox && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => {
+                    onOpenInbox(message.deviceId, message.recipient, message.recipientName);
+                    onClose();
+                  }}
+                >
+                  <MessagesSquare size={12} /> Inbox
+                </Button>
+              )}
             </div>
-            {onOpenChat && (
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={() => {
-                  onOpenChat(message.deviceId, message.recipient);
-                  onClose();
-                }}
-              >
-                <MessageSquare size={12} /> Open Thread
-              </Button>
-            )}
+
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-200">
+              <span className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 truncate max-w-[44%]">
+                {fromLabel}
+              </span>
+              <ArrowRight size={14} className="text-emerald-500 shrink-0" />
+              <span className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 truncate max-w-[44%]">
+                {toLabel}
+              </span>
+            </div>
           </div>
 
-          {/* Message Content + Media Preview */}
-          <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-slate-50/70 dark:bg-zinc-950/70">
-            {hasMedia && message.mediaType === 'image' && (
-              <div className="relative bg-black/5 dark:bg-black/40 border-b border-slate-200 dark:border-zinc-800">
-                <a
-                  href={mediaPreviewUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block group relative"
-                >
-                  <img
-                    src={mediaPreviewUrl}
-                    alt={message.mediaOriginalName || 'WhatsApp image'}
-                    className="w-full max-h-72 object-contain mx-auto"
-                  />
-                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900/80 text-white text-[11px] font-medium opacity-90 group-hover:opacity-100">
-                    <ExternalLink size={11} /> Full Size
-                  </span>
-                </a>
-              </div>
+          {/* Content + Media */}
+          <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-slate-50/70 dark:bg-zinc-950/70 p-3.5 space-y-3">
+            {message.mediaType && message.mediaType !== 'none' && (
+              <MediaAttachment message={message} />
             )}
 
-            {hasMedia && message.mediaType === 'document' && (
-              <div className="p-3.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3 bg-white dark:bg-zinc-900/80">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="h-9 w-9 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                    <FileText size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                      {message.mediaOriginalName || 'Document Attachment'}
-                    </div>
-                    <div className="text-[11px] text-slate-500">Stored in S3 / MinIO</div>
-                  </div>
-                </div>
-                <a href={mediaDownloadUrl} download>
+            {message.body && (
+              <p className="text-sm text-slate-800 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
+                {message.body}
+              </p>
+            )}
+
+            {hasMedia && (
+              <div className="pt-2 border-t border-slate-200/70 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 truncate">
+                  {message.mediaOriginalName || message.mediaType}
+                </span>
+                <a href={getMediaUrl(message.id, true)} download>
                   <Button variant="secondary" size="xs">
                     <Download size={12} /> Download
                   </Button>
                 </a>
               </div>
             )}
-
-            <div className="p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center gap-1.5">
-                {message.direction === 'inbound' ? (
-                  <ArrowDownLeft size={12} className="text-sky-500" />
-                ) : (
-                  <ArrowUpRight size={12} className="text-emerald-500" />
-                )}
-                Message Text
-              </div>
-              <p className="text-sm text-slate-800 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
-                {message.body || <span className="italic text-slate-400">(No text caption)</span>}
-              </p>
-
-              {hasMedia && message.mediaType === 'image' && (
-                <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-zinc-800 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500 truncate">
-                    {message.mediaOriginalName || 'Image attachment'}
-                  </span>
-                  <a href={mediaDownloadUrl} download>
-                    <Button variant="secondary" size="xs">
-                      <Download size={12} /> Download
-                    </Button>
-                  </a>
-                </div>
-              )}
-            </div>
           </div>
 
-          {/* Error & Retry */}
-          {message.errorMessage && (
-            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 space-y-2.5">
-              <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
-                <AlertCircle size={15} className="shrink-0 mt-0.5" />
-                <span>{message.errorMessage}</span>
-              </div>
-              {message.direction === 'outbound' && (
-                <Button size="xs" variant="danger" onClick={handleRetry} disabled={retrying}>
-                  <RotateCcw size={12} /> {retrying ? 'Retrying...' : 'Retry Sending'}
-                </Button>
-              )}
+          {/* Delivery Lifecycle Timeline */}
+          <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Delivery Timeline
             </div>
-          )}
+            <div className="space-y-3">
+              {timelineSteps.map((step, i) => (
+                <div key={step.label} className="flex items-start gap-3">
+                  <div className="flex flex-col items-center">
+                    <span
+                      className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 ${
+                        !step.done
+                          ? 'bg-slate-100 dark:bg-zinc-800 text-slate-400'
+                          : step.tone === 'red'
+                          ? 'bg-rose-500/15 text-rose-500'
+                          : step.tone === 'blue'
+                          ? 'bg-sky-500/15 text-sky-500'
+                          : 'bg-emerald-500/15 text-emerald-500'
+                      }`}
+                    >
+                      {step.tone === 'red' ? (
+                        <AlertCircle size={12} />
+                      ) : step.done ? (
+                        <Check size={12} strokeWidth={2.5} />
+                      ) : (
+                        <Clock size={11} />
+                      )}
+                    </span>
+                    {i < timelineSteps.length - 1 && (
+                      <span className="w-px h-4 bg-slate-200 dark:bg-zinc-800 mt-1" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 -mt-0.5">
+                    <div
+                      className={`text-xs font-semibold ${
+                        step.done
+                          ? 'text-slate-900 dark:text-zinc-100'
+                          : 'text-slate-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {step.label}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      {step.done && step.time ? new Date(step.time).toLocaleString() : 'Waiting...'}
+                    </div>
+                    {step.note && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                        {step.note}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
 
-          {/* Metadata */}
+            {message.status === 'failed' && !isInbound && (
+              <Button size="xs" variant="danger" onClick={handleRetry} disabled={retrying}>
+                <RotateCcw size={12} /> {retrying ? 'Retrying...' : 'Retry Sending'}
+              </Button>
+            )}
+          </div>
+
+          {/* Technical Metadata */}
           <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800/80 text-xs">
             {[
               { label: 'Device', value: message.deviceName || message.deviceId },
-              { label: 'Created At', value: new Date(message.createdAt).toLocaleString() },
-              {
-                label: 'Sent / Received At',
-                value: message.sentAt ? new Date(message.sentAt).toLocaleString() : '—',
-              },
-              { label: 'WhatsApp ID', value: message.waMessageId || '—', mono: true },
+              { label: 'WhatsApp Message ID', value: message.waMessageId || '—', mono: true },
               { label: 'Log Record ID', value: `#${message.id}`, mono: true },
             ].map((row) => (
               <div key={row.label} className="flex items-center justify-between gap-4 px-3.5 py-2.5">

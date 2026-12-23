@@ -19,13 +19,30 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    const settings = await this.prisma.platformSetting.findUnique({
+      where: { id: 'default' },
+    });
+    if (settings && !settings.allowSignups) {
+      throw new ForbiddenException(
+        'Public signups are currently disabled. Please contact the platform administrator.',
+      );
+    }
+
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw new ConflictException('An account with this email already exists');
     }
 
-    const freePlan = await this.plansService.getDefaultFreePlan();
+    let signupPlan = settings?.defaultPlanSlug
+      ? await this.prisma.plan.findUnique({
+          where: { slug: settings.defaultPlanSlug },
+        })
+      : null;
+    if (!signupPlan || !signupPlan.isActive) {
+      signupPlan = await this.plansService.getDefaultFreePlan();
+    }
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const now = new Date();
     const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -38,7 +55,7 @@ export class AuthService {
         role: 'user',
         subscription: {
           create: {
-            planId: freePlan.id,
+            planId: signupPlan.id,
             status: 'active',
             currentPeriodStart: now,
             currentPeriodEnd: periodEnd,

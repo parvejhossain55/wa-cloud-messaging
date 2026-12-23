@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Param,
   Body,
@@ -15,6 +16,7 @@ import { DevicesService } from './devices.service';
 import {
   CreateDeviceDto,
   DisconnectDeviceDto,
+  UpdateDeviceDto,
   UpdateWebhookDto,
 } from './dto/devices.dto';
 
@@ -34,6 +36,16 @@ export class DevicesController {
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateDeviceDto) {
     const device = await this.devicesService.create(user.id, dto);
+    return { device };
+  }
+
+  @Patch(':id')
+  async rename(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateDeviceDto,
+  ) {
+    const device = await this.devicesService.rename(user.id, id, dto);
     return { device };
   }
 

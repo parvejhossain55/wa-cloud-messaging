@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Smartphone,
@@ -11,11 +11,15 @@ import {
   Code2,
   LogOut,
   MessageSquare,
+  MessagesSquare,
   Menu,
   X,
   Sun,
   Moon,
   Sparkles,
+  ArrowLeft,
+  Plus,
+  ChevronDown,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext.jsx';
 import { getInitials } from '../../lib/format.js';
@@ -34,6 +38,7 @@ const NAV_GROUPS = [
   {
     title: 'Messaging',
     items: [
+      { id: 'inbox', label: 'Live Inbox', icon: MessagesSquare },
       { id: 'single', label: 'Quick Send', icon: Send },
       { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
       { id: 'automation', label: 'Automation', icon: Bot },
@@ -52,13 +57,14 @@ const NAV_GROUPS = [
 const MOBILE_BOTTOM_TABS = [
   { id: 'overview', label: 'Home', icon: LayoutDashboard },
   { id: 'devices', label: 'Devices', icon: Smartphone },
+  { id: 'inbox', label: 'Inbox', icon: MessagesSquare },
   { id: 'single', label: 'Send', icon: Send },
-  { id: 'campaigns', label: 'Bulk', icon: Megaphone },
 ];
 
 const PAGE_META = {
   overview: 'Overview',
   devices: 'Devices & QR',
+  inbox: 'Live Inbox',
   single: 'Quick Send',
   campaigns: 'Bulk Campaigns',
   automation: 'Auto-Reply & Webhooks',
@@ -66,6 +72,13 @@ const PAGE_META = {
   api: 'Developer REST API',
   billing: 'Plan & Billing',
   admin: 'SaaS Platform Admin',
+};
+
+const BANNER_TONES = {
+  info: 'bg-sky-50 border-sky-200 text-sky-900 dark:bg-sky-950/60 dark:border-sky-800/80 dark:text-sky-200',
+  warning: 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/60 dark:border-amber-800/80 dark:text-amber-200',
+  success: 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-800/80 dark:text-emerald-200',
+  danger: 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/60 dark:border-rose-800/80 dark:text-rose-200',
 };
 
 export default function AppShell({
@@ -77,10 +90,26 @@ export default function AppShell({
   onLogout,
   sseConnected,
   apiError,
+  platformConfig,
+  isImpersonating,
+  onExitImpersonation,
   children,
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const quickMenuRef = useRef(null);
   const { theme, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    if (!quickOpen) return;
+    const onDocClick = (e) => {
+      if (quickMenuRef.current && !quickMenuRef.current.contains(e.target)) {
+        setQuickOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [quickOpen]);
 
   const connectedCount = devices.filter((d) => d.status === 'connected').length;
 
@@ -263,9 +292,13 @@ export default function AppShell({
       )}
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${
+          page === 'inbox' ? 'h-dvh overflow-hidden pb-15 lg:pb-0' : ''
+        }`}
+      >
         {/* Top Utility Header (Mobile + Desktop) */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 px-4 lg:px-8 flex items-center justify-between gap-3 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-md border-b border-slate-200/80 dark:border-zinc-800/90">
+        <header className="sticky top-0 z-30 h-14 lg:h-16 px-4 lg:px-8 flex items-center justify-between gap-3 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-md border-b border-slate-200/80 dark:border-zinc-800/90 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -291,10 +324,10 @@ export default function AppShell({
             <button
               type="button"
               onClick={() => go('devices')}
-              className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-300 border border-slate-200/70 dark:border-zinc-800 transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2 h-8 px-3 rounded-lg text-xs font-medium bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-300 border border-slate-200/80 dark:border-zinc-800 transition-colors cursor-pointer"
             >
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`h-1.5 w-1.5 rounded-full ${
                   connectedCount > 0 ? 'bg-emerald-500' : 'bg-slate-400'
                 }`}
               />
@@ -308,26 +341,103 @@ export default function AppShell({
               title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
             </Button>
 
-            {page !== 'single' && (
-              <Button size="sm" onClick={() => go('single')} className="hidden sm:inline-flex">
-                <Send size={13} />
-                Quick Send
+            {/* Calm Neutral Quick Actions Menu */}
+            <div ref={quickMenuRef} className="relative hidden sm:block">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setQuickOpen((o) => !o)}
+              >
+                <Plus size={14} />
+                New
+                <ChevronDown size={13} className="text-slate-400" />
               </Button>
-            )}
+
+              {quickOpen && (
+                <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-xl py-1.5 z-40">
+                  {[
+                    { id: 'single', label: 'Send Message', icon: Send },
+                    { id: 'campaigns', label: 'Bulk Campaign', icon: Megaphone },
+                    { id: 'devices', label: 'Link Device', icon: Smartphone },
+                  ].map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setQuickOpen(false);
+                        go(id);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      <Icon size={14} className="text-slate-400" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
+        <main
+          className={
+            page === 'inbox'
+              ? 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
+              : 'flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10'
+          }
+        >
+          {isImpersonating && (
+            <div
+              className={`${
+                page === 'inbox' ? 'mx-3 mt-2 mb-2' : 'mb-5'
+              } px-4 py-3 rounded-xl bg-amber-500 text-zinc-950 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold shadow-sm shrink-0`}
+            >
+              <span>
+                Admin Impersonation Active — Viewing workspace as{' '}
+                <strong>{user?.name}</strong> ({user?.email})
+              </span>
+              <button
+                type="button"
+                onClick={onExitImpersonation}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                <ArrowLeft size={13} /> Return to Admin
+              </button>
+            </div>
+          )}
+
+          {platformConfig?.announcementEnabled && platformConfig?.announcementText?.trim() && (
+            <div
+              className={`${
+                page === 'inbox' ? 'mx-3 mt-2 mb-2' : 'mb-5'
+              } px-4 py-3 rounded-xl border text-xs font-medium flex items-center gap-2.5 shrink-0 ${
+                BANNER_TONES[platformConfig.announcementTone] || BANNER_TONES.info
+              }`}
+            >
+              <Megaphone size={14} className="shrink-0" />
+              <span>{platformConfig.announcementText}</span>
+            </div>
+          )}
+
           {apiError && (
-            <div className="mb-5 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-sm">
+            <div
+              className={`${
+                page === 'inbox' ? 'mx-3 mt-2 mb-2' : 'mb-5'
+              } p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-sm shrink-0`}
+            >
               <strong>Connection Notice:</strong> {apiError}. Ensure Docker services (PostgreSQL, Redis, MinIO, NestJS API) are running.
             </div>
           )}
-          {children}
+
+          {page === 'inbox' ? (
+            <div className="flex-1 min-h-0 w-full">{children}</div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 

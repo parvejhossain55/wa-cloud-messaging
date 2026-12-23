@@ -13,15 +13,18 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { formatNumber } from '../lib/format.js';
+import { useConfirm } from '../context/ConfirmContext.jsx';
 import { Card, CardHeader, CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import CountrySelect from '../components/ui/CountrySelect.jsx';
+import LocalMediaPreview from '../components/ui/LocalMediaPreview.jsx';
 import WhatsAppPreview from '../components/WhatsAppPreview.jsx';
 
 export default function Campaigns({ devices, campaignEvent, onChanged, notify }) {
+  const confirm = useConfirm();
   const [tab, setTab] = useState('list');
   const [campaigns, setCampaigns] = useState([]);
   const [deviceId, setDeviceId] = useState('');
@@ -112,7 +115,13 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Delete this campaign and its queued messages?')) return;
+    const ok = await confirm({
+      title: 'Delete this campaign?',
+      description: 'All pending queued messages for this campaign will be cancelled and removed.',
+      confirmLabel: 'Delete Campaign',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiRequest(`/api/campaigns/${id}`, { method: 'DELETE' });
       notify('Campaign deleted.', 'success');
@@ -308,34 +317,42 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
                 </div>
 
                 {/* Optional Media */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-3 pt-1">
+                  {mediaFile && (
+                    <LocalMediaPreview
+                      file={mediaFile}
+                      onRemove={() => setMediaFile(null)}
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-slate-200/70 dark:hover:bg-zinc-700 cursor-pointer">
                       <Paperclip size={14} />
-                      {mediaFile ? mediaFile.name : 'Attach Image / PDF'}
+                      {mediaFile ? 'Change Attachment' : 'Attach Image / Video / PDF'}
                       <input
                         type="file"
-                        hidden
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-                        onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
+                        className="sr-only"
+                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                        onClick={(e) => {
+                          e.target.value = '';
+                        }}
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0] || null;
+                          if (picked) setMediaFile(picked);
+                        }}
                       />
                     </label>
-                    {mediaFile && (
-                      <Button variant="ghost" size="icon-sm" onClick={() => setMediaFile(null)}>
-                        <X size={14} />
-                      </Button>
-                    )}
-                  </div>
 
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoStart}
-                      onChange={(e) => setAutoStart(e.target.checked)}
-                      className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                    />
-                    Start immediately
-                  </label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoStart}
+                        onChange={(e) => setAutoStart(e.target.checked)}
+                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      Start immediately
+                    </label>
+                  </div>
                 </div>
 
                 <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={submitting}>
@@ -438,7 +455,7 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => handleDelete(c.id)}
-                      className="text-slate-400 hover:text-rose-600"
+                      className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
                     >
                       <Trash2 size={14} />
                     </Button>

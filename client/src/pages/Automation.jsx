@@ -196,7 +196,7 @@ export default function Automation({ devices, onChanged, notify }) {
                     variant="ghost"
                     size="xs"
                     onClick={() => deleteRule(r.id)}
-                    className="text-slate-400 hover:text-rose-600"
+                    className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
                   >
                     <Trash2 size={13} /> Delete
                   </Button>

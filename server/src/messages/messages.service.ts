@@ -83,6 +83,7 @@ export class MessagesService {
       to?: string;
       message?: string;
       recipientName?: string;
+      replyToMessageId?: string | number;
       defaultCountry?: string;
       defaultCountryCode?: string;
     },
@@ -93,6 +94,7 @@ export class MessagesService {
       to,
       message,
       recipientName,
+      replyToMessageId,
       defaultCountry,
       defaultCountryCode,
     } = body || {};
@@ -114,6 +116,11 @@ export class MessagesService {
       mediaOriginalName = uploaded.originalName;
     }
 
+    const parsedReplyId =
+      replyToMessageId !== undefined && replyToMessageId !== ''
+        ? parseInt(String(replyToMessageId), 10) || null
+        : null;
+
     const result = await this.whatsapp.sendMessage({
       userId,
       deviceId,
@@ -123,6 +130,7 @@ export class MessagesService {
       mediaKey,
       mediaType,
       mediaOriginalName,
+      replyToMessageId: parsedReplyId,
       source: 'single',
       defaultCountryCode: defaultCountry || defaultCountryCode || '',
     });
@@ -152,42 +160,76 @@ export class MessagesService {
 
   async list(userId: string, query: MessageFilterQuery) {
     const where = this.buildWhere(userId, query);
+    const summaryWhere = this.buildWhere(userId, {
+      deviceId: query.deviceId,
+      range: query.range,
+      search: query.search,
+    });
     const page = Math.max(1, parseInt(query.page || '1', 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(query.limit || '30', 10) || 30));
     const skip = (page - 1) * limit;
 
-    const [total, rows] = await Promise.all([
+    const [total, rows, statusGroups] = await Promise.all([
       this.prisma.message.count({ where }),
       this.prisma.message.findMany({
         where,
         include: {
-          device: { select: { name: true } },
+          device: { select: { name: true, phone: true } },
+          campaign: { select: { id: true, name: true } },
         },
         orderBy: { id: 'desc' },
         take: limit,
         skip,
       }),
+      this.prisma.message.groupBy({
+        by: ['status'],
+        where: summaryWhere,
+        _count: { id: true },
+      }),
     ]);
 
-    const messages = rows.map(({ device, ...m }) => ({
+    const summary = {
+      all: 0,
+      sent: 0,
+      delivered: 0,
+      read: 0,
+      received: 0,
+      failed: 0,
+      pending: 0,
+    };
+    for (const g of statusGroups) {
+      summary.all += g._count.id;
+      if (g.status in summary) {
+        (summary as any)[g.status] = g._count.id;
+      }
+    }
+
+    const messages = rows.map(({ device, campaign, ...m }) => ({
       ...m,
       deviceName: device?.name || null,
+      devicePhone: device?.phone || null,
+      campaignName: campaign?.name || null,
     }));
 
-    return { messages, total, page, limit };
+    return { messages, total, page, limit, summary };
   }
 
   async listConversations(
     userId: string,
-    query: { deviceId?: string; search?: string },
+    query: { deviceId?: string; search?: string; filter?: string },
   ) {
     const searchTerm = query.search?.trim() || '';
+    const searchDigits = searchTerm.replace(/\D/g, '');
     const deviceFilter = query.deviceId?.trim() || '';
+    const filterMode = (query.filter || 'all').trim().toLowerCase();
+    const likeTerm = `%${searchTerm}%`;
+    const likeDigits = searchDigits.length >= 3 ? `%${searchDigits}%` : '';
 
     const rows = await this.prisma.$queryRaw<
       Array<{
         device_id: string;
         device_name: string | null;
+        device_phone: string | null;
         recipient: string;
         recipient_name: string | null;
         last_message_id: number;
@@ -198,13 +240,15 @@ export class MessagesService {
         last_media_name: string | null;
         last_created_at: Date;
         message_count: number;
+        has_media: boolean;
       }>
     >`
-      WITH ranked AS (
+      WITH filtered_msgs AS (
         SELECT
           m.id,
           m.device_id,
           d.name AS device_name,
+          d.phone AS device_phone,
           m.recipient,
           m.recipient_name,
           m.body,
@@ -212,19 +256,32 @@ export class MessagesService {
           m.status,
           m.media_type,
           m.media_original_name,
-          m.created_at,
-          ROW_NUMBER() OVER (PARTITION BY m.device_id, m.recipient ORDER BY m.id DESC) AS rn,
-          COUNT(*) OVER (PARTITION BY m.device_id, m.recipient)::int AS message_count,
-          MAX(m.recipient_name) FILTER (WHERE m.recipient_name IS NOT NULL AND m.recipient_name <> '')
-            OVER (PARTITION BY m.device_id, m.recipient) AS best_name
+          m.created_at
         FROM messages m
         LEFT JOIN devices d ON d.id = m.device_id
         WHERE m.user_id = ${userId}
           AND (${deviceFilter} = '' OR m.device_id = ${deviceFilter})
+          AND NOT (COALESCE(m.body, '') = '[media/non-text message]' AND m.media_type = 'none')
+      ),
+      ranked AS (
+        SELECT
+          fm.*,
+          ROW_NUMBER() OVER (PARTITION BY fm.device_id, fm.recipient ORDER BY fm.id DESC) AS rn,
+          COUNT(*) OVER (PARTITION BY fm.device_id, fm.recipient)::int AS message_count,
+          BOOL_OR(fm.media_type <> 'none') OVER (PARTITION BY fm.device_id, fm.recipient) AS has_media,
+          MAX(fm.recipient_name) FILTER (WHERE fm.recipient_name IS NOT NULL AND fm.recipient_name <> '')
+            OVER (PARTITION BY fm.device_id, fm.recipient) AS best_name,
+          BOOL_OR(
+            ${searchTerm} = ''
+            OR COALESCE(fm.body, '') ILIKE ${likeTerm}
+            OR COALESCE(fm.media_original_name, '') ILIKE ${likeTerm}
+          ) OVER (PARTITION BY fm.device_id, fm.recipient) AS matched_thread_content
+        FROM filtered_msgs fm
       )
       SELECT
         device_id,
         device_name,
+        device_phone,
         recipient,
         COALESCE(best_name, recipient_name) AS recipient_name,
         id AS last_message_id,
@@ -234,14 +291,23 @@ export class MessagesService {
         media_type AS last_media_type,
         media_original_name AS last_media_name,
         created_at AS last_created_at,
-        message_count
+        message_count,
+        has_media
       FROM ranked
       WHERE rn = 1
         AND (
+          ${filterMode} = 'all'
+          OR (${filterMode} = 'waiting' AND direction = 'inbound')
+          OR (${filterMode} = 'media' AND has_media = true)
+          OR ${filterMode} NOT IN ('waiting', 'media')
+        )
+        AND (
           ${searchTerm} = ''
-          OR recipient ILIKE ${`%${searchTerm}%`}
-          OR COALESCE(best_name, recipient_name, '') ILIKE ${`%${searchTerm}%`}
-          OR COALESCE(body, '') ILIKE ${`%${searchTerm}%`}
+          OR recipient ILIKE ${likeTerm}
+          OR (${likeDigits} <> '' AND recipient ILIKE ${likeDigits})
+          OR COALESCE(best_name, recipient_name, '') ILIKE ${likeTerm}
+          OR COALESCE(device_name, '') ILIKE ${likeTerm}
+          OR matched_thread_content = true
         )
       ORDER BY last_message_id DESC
       LIMIT 100
@@ -251,6 +317,7 @@ export class MessagesService {
       conversations: rows.map((r) => ({
         deviceId: r.device_id,
         deviceName: r.device_name,
+        devicePhone: r.device_phone,
         recipient: r.recipient,
         recipientName: r.recipient_name,
         lastMessageId: r.last_message_id,
@@ -261,6 +328,7 @@ export class MessagesService {
         lastMediaName: r.last_media_name,
         lastCreatedAt: r.last_created_at,
         messageCount: r.message_count,
+        hasMedia: Boolean(r.has_media),
       })),
     };
   }
@@ -279,15 +347,24 @@ export class MessagesService {
         userId,
         deviceId: query.deviceId,
         recipient: query.recipient,
+        NOT: {
+          body: '[media/non-text message]',
+          mediaType: 'none',
+        },
       },
-      include: { device: { select: { name: true } } },
+      include: {
+        device: { select: { name: true, phone: true } },
+        campaign: { select: { name: true } },
+      },
       orderBy: { id: 'desc' },
       take: limit,
     });
 
-    const messages = rows.reverse().map(({ device, ...m }) => ({
+    const messages = rows.reverse().map(({ device, campaign, ...m }) => ({
       ...m,
       deviceName: device?.name || null,
+      devicePhone: device?.phone || null,
+      campaignName: campaign?.name || null,
     }));
 
     return { messages };
@@ -404,7 +481,7 @@ export class MessagesService {
       this.prisma.device.count({ where: { userId } }),
       this.prisma.device.count({ where: { userId, status: 'connected' } }),
       this.prisma.message.count({
-        where: { userId, direction: 'outbound', status: 'sent' },
+        where: { userId, direction: 'outbound', status: { in: ['sent', 'delivered', 'read'] } },
       }),
       this.prisma.message.count({
         where: { userId, direction: 'outbound', status: 'failed' },
@@ -413,7 +490,7 @@ export class MessagesService {
         where: {
           userId,
           direction: 'outbound',
-          status: 'sent',
+          status: { in: ['sent', 'delivered', 'read'] },
           sentAt: { gte: startOfToday },
         },
       }),
@@ -428,7 +505,7 @@ export class MessagesService {
       this.prisma.campaign.count({ where: { userId, status: 'running' } }),
       this.prisma.$queryRaw<Array<{ day: string; sent: number; failed: number }>>`
         SELECT TO_CHAR(DATE_TRUNC('day', created_at), 'YYYY-MM-DD') AS day,
-               COUNT(*) FILTER (WHERE direction = 'outbound' AND status = 'sent')::int AS sent,
+               COUNT(*) FILTER (WHERE direction = 'outbound' AND status IN ('sent', 'delivered', 'read'))::int AS sent,
                COUNT(*) FILTER (WHERE direction = 'outbound' AND status = 'failed')::int AS failed
         FROM messages
         WHERE user_id = ${userId}

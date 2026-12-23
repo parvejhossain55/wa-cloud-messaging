@@ -6,16 +6,16 @@ import {
   Megaphone,
   QrCode,
   ArrowUpRight,
-  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
-import { formatDateShort, formatNumber, formatPhone } from '../lib/format.js';
+import { formatNumber, formatPhone } from '../lib/format.js';
 import { Card, CardHeader, CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import QuotaBar from '../components/ui/QuotaBar.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import ThroughputChart from '../components/charts/ThroughputChart.jsx';
 
 export default function Overview({ user, devices, billing, onNavigate, onOpenQr }) {
   const [stats, setStats] = useState(null);
@@ -25,10 +25,6 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
   }, [devices]);
 
   const daily = stats?.daily || [];
-  const maxDaily = Math.max(
-    1,
-    ...daily.map((d) => Number(d.sent || 0) + Number(d.failed || 0)),
-  );
 
   const kpis = [
     {
@@ -63,28 +59,6 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
 
   return (
     <div className="space-y-6">
-      {/* Hero Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Welcome back, {user?.name?.split(' ')[0] || 'there'}
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
-            Monitor connected WhatsApp numbers, campaign throughput, and monthly plan usage.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="secondary" onClick={() => onNavigate('devices')}>
-            <Smartphone size={15} />
-            Devices
-          </Button>
-          <Button onClick={() => onNavigate('campaigns')}>
-            <Megaphone size={15} />
-            New Campaign
-          </Button>
-        </div>
-      </div>
-
       {/* KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpis.map(({ label, value, sub, icon: Icon, accent }) => (
@@ -112,21 +86,11 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
 
       {/* Main Analytics + Quota Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* 7-Day Message Bar Chart */}
+        {/* 7-Day Message Analytics Chart */}
         <Card className="lg:col-span-2 flex flex-col">
           <CardHeader
             title="7-Day Message Throughput"
             description="Outbound sent vs failed volume over the past week"
-            action={
-              <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Sent
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-rose-400" /> Failed
-                </span>
-              </div>
-            }
           />
           <CardBody className="flex-1 flex flex-col justify-end pt-2">
             {!daily.length ? (
@@ -141,44 +105,7 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
                 }
               />
             ) : (
-              <div className="h-52 flex items-end justify-between gap-2 sm:gap-4 pt-6">
-                {daily.map((row) => {
-                  const sent = Number(row.sent || 0);
-                  const failed = Number(row.failed || 0);
-                  const total = sent + failed;
-                  const sentPct = Math.max(sent > 0 ? 6 : 0, Math.round((sent / maxDaily) * 100));
-                  const failPct = Math.max(failed > 0 ? 6 : 0, Math.round((failed / maxDaily) * 100));
-                  return (
-                    <div
-                      key={row.day}
-                      className="flex-1 flex flex-col items-center gap-2 h-full group"
-                    >
-                      <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums opacity-80 group-hover:opacity-100">
-                        {total}
-                      </div>
-                      <div className="w-full max-w-[44px] flex-1 bg-slate-100 dark:bg-zinc-800/70 rounded-xl p-1 flex flex-col justify-end gap-0.5 overflow-hidden">
-                        {failed > 0 && (
-                          <div
-                            className="w-full rounded-md bg-rose-400 transition-all duration-500"
-                            style={{ height: `${failPct}%` }}
-                            title={`${failed} failed`}
-                          />
-                        )}
-                        {sent > 0 && (
-                          <div
-                            className="w-full rounded-lg bg-gradient-to-t from-emerald-600 to-emerald-400 transition-all duration-500"
-                            style={{ height: `${sentPct}%` }}
-                            title={`${sent} sent`}
-                          />
-                        )}
-                      </div>
-                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                        {formatDateShort(row.day)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              <ThroughputChart daily={daily} uid="overview-throughput" />
             )}
           </CardBody>
         </Card>
@@ -293,16 +220,6 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
           )}
         </CardBody>
       </Card>
-
-      {/* Subtle Best-Practice Tip */}
-      <div className="flex items-start gap-3 p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/60 text-xs text-emerald-900 dark:text-emerald-200">
-        <ShieldAlert size={17} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-        <p className="leading-relaxed">
-          <strong>Anti-Ban Best Practice:</strong> Keep bulk campaign delays between{' '}
-          <strong>6–15+ seconds</strong>, warm up new WhatsApp numbers gradually, and only send
-          messages to opt-in contacts.
-        </p>
-      </div>
     </div>
   );
 }
