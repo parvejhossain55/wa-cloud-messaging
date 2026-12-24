@@ -295,7 +295,14 @@ export default function App() {
         {page === 'billing' && (
           <Billing billing={billing} onUpdated={setBilling} notify={notify} />
         )}
-        {page === 'api' && <ApiDocs devices={devices} notify={notify} />}
+        {page === 'api' && (
+          <ApiDocs
+            user={user}
+            devices={devices}
+            onUserUpdate={(nextUser) => setUser(nextUser)}
+            notify={notify}
+          />
+        )}
         {page === 'admin' && user.role === 'admin' && (
           <Admin
             onImpersonate={handleStartImpersonation}

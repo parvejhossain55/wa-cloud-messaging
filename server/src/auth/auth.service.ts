@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   ConflictException,
   UnauthorizedException,
   ForbiddenException,
@@ -8,7 +9,13 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlansService } from '../plans/plans.service';
-import { LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
+import { generateApiKey } from '../common/utils/messaging.utils';
+import {
+  LoginDto,
+  RegisterDto,
+  UpdateAccountWebhookDto,
+  UpdateProfileDto,
+} from './dto/auth.dto';
 
 @Injectable()
 export class AuthService {
@@ -53,6 +60,7 @@ export class AuthService {
         email,
         passwordHash,
         role: 'user',
+        apiKey: generateApiKey(),
         subscription: {
           create: {
             planId: signupPlan.id,
@@ -62,7 +70,15 @@ export class AuthService {
           },
         },
       },
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
     });
 
     const token = await this.signToken(user.id, user.email, user.role);
@@ -98,6 +114,8 @@ export class AuthService {
         email: user.email,
         name: user.name,
         role: user.role,
+        apiKey: user.apiKey,
+        webhookUrl: user.webhookUrl,
         createdAt: user.createdAt,
       },
       billing,
@@ -107,7 +125,15 @@ export class AuthService {
   async me(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
     });
     const billing = await this.plansService.getUserQuotaUsage(userId);
     return { user, billing };
@@ -117,9 +143,67 @@ export class AuthService {
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: { name: dto.name.trim() },
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
     });
     return { user };
+  }
+
+  async rotateApiKey(userId: string) {
+    const apiKey = generateApiKey();
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { apiKey },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
+    });
+    return { apiKey: user.apiKey, user };
+  }
+
+  async updateWebhook(userId: string, dto: UpdateAccountWebhookDto) {
+    await this.plansService.assertCanConfigureWebhook(userId);
+    const webhookUrl = String(dto.webhookUrl || '').trim();
+
+    if (webhookUrl) {
+      let parsed: URL;
+      try {
+        parsed = new URL(webhookUrl);
+      } catch {
+        throw new BadRequestException('Invalid webhook URL');
+      }
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        throw new BadRequestException('Webhook URL must start with http:// or https://');
+      }
+    }
+
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { webhookUrl: webhookUrl || null },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
+    });
+    return { webhookUrl: user.webhookUrl, user };
   }
 
   private signToken(userId: string, email: string, role: string) {

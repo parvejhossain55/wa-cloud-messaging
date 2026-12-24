@@ -1,6 +1,5 @@
 import React from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
-import CountrySelect from './CountrySelect.jsx';
 import { isoToFlag, parseClientPhone } from '../../lib/countries.js';
 
 export default function CountryPhoneInput({
@@ -8,7 +7,7 @@ export default function CountryPhoneInput({
   onCountryChange,
   value,
   onChange,
-  placeholder = 'Phone number or +1 415 555 2671',
+  placeholder = 'Enter phone number (e.g. +1 415 555 2671, 88017..., or 017...)',
   required = false,
 }) {
   const parsed = parseClientPhone(value, country);
@@ -17,7 +16,7 @@ export default function CountryPhoneInput({
     const nextVal = e.target.value;
     onChange?.(nextVal);
 
-    // Auto-switch country flag when user types/pastes any international number (+... or 00...)
+    // Auto-detect country when user types/pastes any international number
     const trimmed = nextVal.trim();
     if (trimmed.startsWith('+') || trimmed.startsWith('00')) {
       const detected = parseClientPhone(trimmed, '');
@@ -29,22 +28,14 @@ export default function CountryPhoneInput({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
-        <CountrySelect
-          value={country}
-          onChange={onCountryChange}
-          allowAuto
-          compact
-        />
-        <input
-          type="tel"
-          value={value}
-          onChange={handleInputChange}
-          placeholder={placeholder}
-          required={required}
-          className="flex-1 min-w-0 h-10 px-3.5 rounded-xl text-sm font-mono bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-        />
-      </div>
+      <input
+        type="tel"
+        value={value}
+        onChange={handleInputChange}
+        placeholder={placeholder}
+        required={required}
+        className="w-full h-10 px-3.5 rounded-xl text-sm font-mono bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+      />
 
       {value?.trim() && (
         <div className="flex items-center gap-1.5 text-[11px] pl-0.5">
@@ -68,7 +59,7 @@ export default function CountryPhoneInput({
             <>
               <AlertCircle size={13} className="text-rose-500 shrink-0" />
               <span className="text-rose-600 dark:text-rose-400">
-                Enter a valid local number for the selected country or include +country code
+                Enter a valid phone number (with country code or local number)
               </span>
             </>
           )}

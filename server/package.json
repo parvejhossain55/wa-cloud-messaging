@@ -10,7 +10,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:push": "prisma db push",
-    "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "test": "tsx src/common/utils/messaging.utils.spec.ts"
   },
   "dependencies": {

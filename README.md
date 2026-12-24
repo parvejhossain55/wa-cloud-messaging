@@ -17,6 +17,11 @@ Stateless, Dockerized multi-tenant WhatsApp Cloud Gateway SaaS built with **Nest
   - Incoming message webhooks deliver via BullMQ with 3 automatic exponential-backoff retries
 - **Frontend (`client/`)**: Mobile-first responsive React 19 + Vite SaaS dashboard served via Nginx with SSE-safe reverse proxy.
 
+## Prerequisites
+
+- **Docker & Docker Compose** — On Windows/macOS, make sure **Docker Desktop is running** (with **Linux containers** enabled on Windows) before running any `docker compose` command.
+- **Node.js 20+ & npm/pnpm** — Required only for Local Development (Hot Reload).
+
 ## Quick Start (Full Docker)
 
 ```bash
@@ -52,6 +57,7 @@ S3_FORCE_PATH_STYLE=false
 2. Run NestJS backend:
    ```bash
    cd server
+   cp .env.example .env
    npm install
    npx prisma generate
    npx prisma migrate deploy

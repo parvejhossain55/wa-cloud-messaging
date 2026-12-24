@@ -96,7 +96,7 @@ export default function Billing({ billing, onUpdated, notify }) {
       )}
 
       {/* Pricing Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {plans.map((p) => {
           const isCurrent = billing?.plan?.slug === p.slug;
           const isPopular = p.slug === 'starter';
@@ -137,10 +137,18 @@ export default function Billing({ billing, onUpdated, notify }) {
 
                 <ul className="mt-6 space-y-2.5 text-sm text-slate-700 dark:text-zinc-300">
                   {[
-                    `Up to ${formatNumber(p.maxDevices)} WhatsApp device${p.maxDevices > 1 ? 's' : ''}`,
-                    `${formatNumber(p.maxMessagesPerMonth)} messages / month`,
-                    `${formatNumber(p.maxCampaignsPerMonth)} bulk campaigns / month`,
-                    `${formatNumber(p.maxAutoReplies)} auto-reply rules`,
+                    p.maxDevices < 0
+                      ? 'Unlimited WhatsApp devices'
+                      : `Up to ${formatNumber(p.maxDevices)} WhatsApp device${p.maxDevices > 1 ? 's' : ''}`,
+                    p.maxMessagesPerMonth < 0
+                      ? 'Unlimited messages / month'
+                      : `${formatNumber(p.maxMessagesPerMonth)} messages / month`,
+                    p.maxCampaignsPerMonth < 0
+                      ? 'Unlimited bulk campaigns / month'
+                      : `${formatNumber(p.maxCampaignsPerMonth)} bulk campaigns / month`,
+                    p.maxAutoReplies < 0
+                      ? 'Unlimited auto-reply rules'
+                      : `${formatNumber(p.maxAutoReplies)} auto-reply rules`,
                     'REST API & BullMQ Webhooks',
                     'PostgreSQL sessions & S3 media',
                   ].map((feat) => (

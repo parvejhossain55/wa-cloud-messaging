@@ -97,6 +97,8 @@ model User {
   passwordHash String        @map("password_hash")
   role         UserRole      @default(user)
   isActive     Boolean       @default(true) @map("is_active")
+  apiKey       String        @unique @map("api_key")
+  webhookUrl   String?       @map("webhook_url")
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
 
@@ -133,7 +135,7 @@ model Device {
   name          String
   phone         String?
   status        DeviceStatus @default(disconnected)
-  apiKey        String       @unique @map("api_key")
+  apiKey        String?      @unique @map("api_key")
   webhookUrl    String?      @map("webhook_url")
   webhookSecret String?      @map("webhook_secret")
   createdAt     DateTime     @default(now()) @map("created_at")

@@ -5,10 +5,6 @@ import {
   Power,
   Trash2,
   Copy,
-  RefreshCw,
-  Webhook,
-  Eye,
-  EyeOff,
   Smartphone,
   LogOut,
   Sparkles,
@@ -22,7 +18,6 @@ import { useConfirm } from '../context/ConfirmContext.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
-import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 
 export default function Devices({ devices, billing, onReload, onOpenQr, onNavigate, notify }) {
@@ -31,14 +26,10 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
   const [savingName, setSavingName] = useState(false);
-  const [revealedKeys, setRevealedKeys] = useState({});
-  const [editingWebhook, setEditingWebhook] = useState(null);
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [webhookSecret, setWebhookSecret] = useState('');
-  const [savingWebhook, setSavingWebhook] = useState(false);
 
   const maxDevices = billing?.plan?.maxDevices;
-  const atLimit = typeof maxDevices === 'number' && devices.length >= maxDevices;
+  const isUnlimitedDevices = typeof maxDevices === 'number' && maxDevices < 0;
+  const atLimit = typeof maxDevices === 'number' && maxDevices >= 0 && devices.length >= maxDevices;
 
   async function handleQuickAddDevice() {
     setCreating(true);
@@ -106,23 +97,6 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
     }
   }
 
-  async function handleRotateKey(device) {
-    const ok = await confirm({
-      title: `Rotate API Key for "${device.name}"?`,
-      description: 'Existing REST API integrations using the current key will immediately stop working.',
-      confirmLabel: 'Rotate Key',
-      variant: 'danger',
-    });
-    if (!ok) return;
-    try {
-      await apiRequest(`/api/devices/${device.id}/rotate-key`, { method: 'POST' });
-      notify('API key rotated.', 'success');
-      onReload();
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  }
-
   async function handleDelete(device) {
     const ok = await confirm({
       title: `Delete "${device.name}"?`,
@@ -140,37 +114,10 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
     }
   }
 
-  function openWebhookEditor(device) {
-    setEditingWebhook(device);
-    setWebhookUrl(device.webhookUrl || '');
-    setWebhookSecret(device.webhookSecret || '');
-  }
-
-  async function saveWebhook(e) {
-    e.preventDefault();
-    setSavingWebhook(true);
-    try {
-      await apiRequest(`/api/devices/${editingWebhook.id}/webhook`, {
-        method: 'PUT',
-        body: { webhookUrl, webhookSecret },
-      });
-      notify('Webhook configuration saved.', 'success');
-      setEditingWebhook(null);
-      onReload();
-    } catch (err) {
-      notify(err.message, 'error');
-    } finally {
-      setSavingWebhook(false);
-    }
-  }
-
   function copyText(text, label) {
     navigator.clipboard.writeText(text);
     notify(`${label} copied to clipboard.`, 'success');
   }
-
-  const inputClass =
-    'w-full h-10 px-3.5 rounded-xl text-sm bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500';
 
   return (
     <div className="space-y-6">
@@ -184,7 +131,11 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
             {typeof maxDevices === 'number' && (
               <Badge
                 tone={atLimit ? 'amber' : 'gray'}
-                label={`${devices.length} / ${maxDevices} slots`}
+                label={
+                  isUnlimitedDevices
+                    ? `${devices.length} / Unlimited`
+                    : `${devices.length} / ${maxDevices} slots`
+                }
               />
             )}
           </div>
@@ -223,9 +174,7 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {devices.map((d) => {
-            const isRevealed = Boolean(revealedKeys[d.id]);
             const isRenaming = editingId === d.id;
-            const maskedKey = `${d.apiKey.slice(0, 12)}••••••••${d.apiKey.slice(-4)}`;
 
             return (
               <Card
@@ -301,59 +250,22 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
                     <Badge status={d.status} dot pulse={d.status === 'connected'} />
                   </div>
 
-                  {/* API Key Box */}
-                  <div className="mt-4 p-3 rounded-xl bg-slate-50 dark:bg-zinc-950/70 border border-slate-200/70 dark:border-zinc-800 space-y-1.5">
+                  {/* Device ID Box */}
+                  <div className="mt-4 p-3 rounded-xl bg-slate-50 dark:bg-zinc-950/70 border border-slate-200/70 dark:border-zinc-800 space-y-1">
                     <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                      <span>REST API Key</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRevealedKeys((prev) => ({ ...prev, [d.id]: !prev[d.id] }))
-                          }
-                          className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
-                          title={isRevealed ? 'Hide key' : 'Reveal key'}
-                        >
-                          {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyText(d.apiKey, 'API Key')}
-                          className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
-                          title="Copy API key"
-                        >
-                          <Copy size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRotateKey(d)}
-                          className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
-                          title="Rotate API key"
-                        >
-                          <RefreshCw size={13} />
-                        </button>
-                      </div>
+                      <span>Device ID</span>
+                      <button
+                        type="button"
+                        onClick={() => copyText(d.id, 'Device ID')}
+                        className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
+                        title="Copy Device ID"
+                      >
+                        <Copy size={13} />
+                      </button>
                     </div>
                     <div className="font-mono text-xs text-slate-700 dark:text-zinc-300 truncate">
-                      {isRevealed ? d.apiKey : maskedKey}
+                      {d.id}
                     </div>
-                  </div>
-
-                  {/* Webhook Row */}
-                  <div className="mt-3 flex items-center justify-between gap-2 text-xs px-1">
-                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400 min-w-0">
-                      <Webhook size={13} className="shrink-0" />
-                      <span className="truncate font-mono text-[11px]">
-                        {d.webhookUrl || 'No webhook configured'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openWebhookEditor(d)}
-                      className="text-emerald-600 dark:text-emerald-400 font-semibold hover:underline shrink-0 cursor-pointer"
-                    >
-                      {d.webhookUrl ? 'Edit' : 'Setup'}
-                    </button>
                   </div>
                 </div>
 
@@ -399,52 +311,6 @@ export default function Devices({ devices, billing, onReload, onOpenQr, onNaviga
           })}
         </div>
       )}
-
-      {/* Webhook Editor Modal */}
-      <Modal
-        open={Boolean(editingWebhook)}
-        onClose={() => setEditingWebhook(null)}
-        title={editingWebhook ? `Webhook — ${editingWebhook.name}` : ''}
-        subtitle="Incoming messages are delivered via BullMQ with 3 automatic exponential retries"
-        maxWidth="max-w-md"
-      >
-        <form onSubmit={saveWebhook} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-              Webhook Endpoint URL
-            </label>
-            <input
-              className={inputClass}
-              type="url"
-              placeholder="https://your-app.com/webhooks/whatsapp"
-              value={webhookUrl}
-              onChange={(e) => setWebhookUrl(e.target.value)}
-            />
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
-              Leave blank to disable incoming webhooks for this device.
-            </p>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-              Signing Secret (Optional)
-            </label>
-            <input
-              className={inputClass}
-              placeholder="Sent as HMAC-SHA256 in X-Webhook-Signature"
-              value={webhookSecret}
-              onChange={(e) => setWebhookSecret(e.target.value)}
-            />
-          </div>
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setEditingWebhook(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={savingWebhook}>
-              {savingWebhook ? 'Saving...' : 'Save Webhook'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { generateApiKey } from '../src/common/utils/messaging.utils';
 
 const prisma = new PrismaClient();
 
@@ -37,6 +38,18 @@ const DEFAULT_PLANS = [
     maxMessagesPerMonth: 100000,
     maxCampaignsPerMonth: 500,
     maxAutoReplies: 500,
+    webhooksEnabled: true,
+    apiEnabled: true,
+  },
+  {
+    slug: 'enterprise',
+    name: 'Enterprise',
+    description: 'Unlimited WhatsApp devices, messages, bulk campaigns, and auto-replies with zero limits.',
+    priceMonthlyCents: 9900,
+    maxDevices: -1,
+    maxMessagesPerMonth: -1,
+    maxCampaignsPerMonth: -1,
+    maxAutoReplies: -1,
     webhooksEnabled: true,
     apiEnabled: true,
   },
@@ -80,6 +93,7 @@ async function main() {
         name: adminName,
         passwordHash,
         role: 'admin',
+        apiKey: generateApiKey(),
         subscription: {
           create: {
             planId: proPlan.id,
@@ -95,7 +109,7 @@ async function main() {
     console.log(`Admin account already exists: ${adminEmail}`);
   }
 
-  console.log('Seeded SaaS plans: free, starter, pro');
+  console.log('Seeded SaaS plans: free, starter, pro, enterprise');
 }
 
 main()

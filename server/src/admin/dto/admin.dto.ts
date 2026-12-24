@@ -95,19 +95,19 @@ export class AdminCreatePlanDto {
   priceMonthlyCents: number;
 
   @IsInt()
-  @Min(1)
+  @Min(-1)
   maxDevices: number;
 
   @IsInt()
-  @Min(1)
+  @Min(-1)
   maxMessagesPerMonth: number;
 
   @IsInt()
-  @Min(0)
+  @Min(-1)
   maxCampaignsPerMonth: number;
 
   @IsInt()
-  @Min(0)
+  @Min(-1)
   maxAutoReplies: number;
 
   @IsOptional()
@@ -142,22 +142,22 @@ export class AdminUpdatePlanDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(-1)
   maxDevices?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(-1)
   maxMessagesPerMonth?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(0)
+  @Min(-1)
   maxCampaignsPerMonth?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(0)
+  @Min(-1)
   maxAutoReplies?: number;
 
   @IsOptional()

@@ -4,14 +4,17 @@ import {
   Post,
   Req,
   Body,
+  Query,
   UseGuards,
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard } from '../common/guards/api-key.guard';
+import { PrismaService } from '../prisma/prisma.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -20,25 +23,110 @@ import {
 } from '../common/utils/upload.utils';
 
 @ApiTags('Public Developer REST API (v1)')
-@ApiHeader({ name: 'x-api-key', description: 'Per-device API key', required: true })
+@ApiHeader({ name: 'x-api-key', description: 'Account API key', required: true })
 @UseGuards(ApiKeyGuard)
 @Controller('v1')
 export class PublicApiController {
   constructor(
+    private readonly prisma: PrismaService,
     private readonly whatsapp: WhatsappService,
     private readonly storage: StorageService,
   ) {}
 
+  private extractDeviceId(req: any, explicit?: string): string | undefined {
+    const raw = explicit || req?.headers?.['x-device-id'];
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    return trimmed || undefined;
+  }
+
+  private async resolveDevice(userId: string, deviceId?: string) {
+    if (deviceId) {
+      const device = await this.prisma.device.findFirst({
+        where: { id: deviceId, userId },
+      });
+      if (!device) {
+        throw new NotFoundException('Device not found for this account');
+      }
+      return device;
+    }
+
+    const devices = await this.prisma.device.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (devices.length === 0) {
+      throw new BadRequestException('No devices found on this account');
+    }
+    if (devices.length === 1) {
+      return devices[0];
+    }
+
+    const connected = devices.filter(
+      (d) => (this.whatsapp.getDeviceRuntime(d.id).status || d.status) === 'connected',
+    );
+    if (connected.length === 1) {
+      return connected[0];
+    }
+
+    throw new BadRequestException(
+      'Multiple devices found on this account. Pass "deviceId" in the request body, query, or x-device-id header.',
+    );
+  }
+
+  @Get('devices')
+  async listDevices(@Req() req: any) {
+    const user = req.apiUser;
+    const rows = await this.prisma.device.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    const devices = rows.map((d) => {
+      const rt = this.whatsapp.getDeviceRuntime(d.id);
+      return {
+        deviceId: d.id,
+        name: d.name,
+        phone: rt.phone || d.phone,
+        status: rt.status || d.status,
+      };
+    });
+    return { devices };
+  }
+
   @Get('status')
-  status(@Req() req: any) {
-    const device = req.device;
-    const rt = this.whatsapp.getDeviceRuntime(device.id);
-    return {
-      deviceId: device.id,
-      name: device.name,
-      phone: rt.phone || device.phone,
-      status: rt.status || device.status,
-    };
+  async status(@Req() req: any, @Query('deviceId') queryDeviceId?: string) {
+    const user = req.apiUser;
+    const requestedId = this.extractDeviceId(req, queryDeviceId);
+
+    if (requestedId) {
+      const device = await this.resolveDevice(user.id, requestedId);
+      const rt = this.whatsapp.getDeviceRuntime(device.id);
+      return {
+        deviceId: device.id,
+        name: device.name,
+        phone: rt.phone || device.phone,
+        status: rt.status || device.status,
+      };
+    }
+
+    const rows = await this.prisma.device.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    const devices = rows.map((d) => {
+      const rt = this.whatsapp.getDeviceRuntime(d.id);
+      return {
+        deviceId: d.id,
+        name: d.name,
+        phone: rt.phone || d.phone,
+        status: rt.status || d.status,
+      };
+    });
+
+    if (devices.length === 1) {
+      return { ...devices[0], devices };
+    }
+    return { devices };
   }
 
   @Post('check-number')
@@ -46,13 +134,18 @@ export class PublicApiController {
     @Req() req: any,
     @Body()
     body: {
+      deviceId?: string;
       phone?: string;
       to?: string;
       defaultCountry?: string;
       defaultCountryCode?: string;
     },
   ) {
-    const device = req.device;
+    const user = req.apiUser;
+    const device = await this.resolveDevice(
+      user.id,
+      this.extractDeviceId(req, body?.deviceId),
+    );
     const target = body?.phone || body?.to;
     if (!target) {
       throw new BadRequestException('Field "phone" (or "to") is required');
@@ -62,7 +155,7 @@ export class PublicApiController {
       target,
       body?.defaultCountry || body?.defaultCountryCode || '',
     );
-    return { ok: true, data: result };
+    return { ok: true, deviceId: device.id, data: result };
   }
 
   @Post('send')
@@ -71,6 +164,7 @@ export class PublicApiController {
     @Req() req: any,
     @Body()
     body: {
+      deviceId?: string;
       to?: string;
       message?: string;
       defaultCountry?: string;
@@ -78,7 +172,11 @@ export class PublicApiController {
     },
     @UploadedFile() file?: Express.Multer.File,
   ) {
-    const device = req.device;
+    const user = req.apiUser;
+    const device = await this.resolveDevice(
+      user.id,
+      this.extractDeviceId(req, body?.deviceId),
+    );
     const { to, message, defaultCountry, defaultCountryCode } = body || {};
 
     if (!to) {
@@ -97,13 +195,13 @@ export class PublicApiController {
     let mediaKey: string | null = null;
     let mediaOriginalName: string | null = null;
     if (file && mediaType !== 'none') {
-      const uploaded = await this.storage.uploadFile(device.userId, file);
+      const uploaded = await this.storage.uploadFile(user.id, file);
       mediaKey = uploaded.key;
       mediaOriginalName = uploaded.originalName;
     }
 
     const result = await this.whatsapp.sendMessage({
-      userId: device.userId,
+      userId: user.id,
       deviceId: device.id,
       recipient: to,
       text: message || '',
@@ -114,6 +212,6 @@ export class PublicApiController {
       defaultCountryCode: defaultCountry || defaultCountryCode || '',
     });
 
-    return { ok: true, data: result };
+    return { ok: true, deviceId: device.id, data: result };
   }
 }

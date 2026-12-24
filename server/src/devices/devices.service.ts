@@ -6,8 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
-import { generateApiKey } from '../common/utils/messaging.utils';
-import { CreateDeviceDto, UpdateDeviceDto, UpdateWebhookDto } from './dto/devices.dto';
+import { CreateDeviceDto, UpdateDeviceDto } from './dto/devices.dto';
 
 @Injectable()
 export class DevicesService {
@@ -53,7 +52,6 @@ export class DevicesService {
         userId,
         name,
         status: 'disconnected',
-        apiKey: generateApiKey(),
       },
     });
   }
@@ -91,44 +89,6 @@ export class DevicesService {
       phone: rt.phone || device.phone,
       qrDataUrl: rt.qrDataUrl,
     };
-  }
-
-  async rotateKey(userId: string, deviceId: string) {
-    await this.findOwnedOrThrow(userId, deviceId);
-    const apiKey = generateApiKey();
-    await this.prisma.device.update({
-      where: { id: deviceId },
-      data: { apiKey },
-    });
-    return { apiKey };
-  }
-
-  async updateWebhook(userId: string, deviceId: string, dto: UpdateWebhookDto) {
-    await this.findOwnedOrThrow(userId, deviceId);
-    await this.plansService.assertCanConfigureWebhook(userId);
-
-    const webhookUrl = String(dto.webhookUrl || '').trim();
-    const webhookSecret = String(dto.webhookSecret || '').trim();
-
-    if (webhookUrl) {
-      let parsed: URL;
-      try {
-        parsed = new URL(webhookUrl);
-      } catch {
-        throw new BadRequestException('Invalid webhook URL');
-      }
-      if (!['http:', 'https:'].includes(parsed.protocol)) {
-        throw new BadRequestException('Webhook URL must start with http:// or https://');
-      }
-    }
-
-    return this.prisma.device.update({
-      where: { id: deviceId },
-      data: {
-        webhookUrl: webhookUrl || null,
-        webhookSecret: webhookSecret || null,
-      },
-    });
   }
 
   async remove(userId: string, deviceId: string) {

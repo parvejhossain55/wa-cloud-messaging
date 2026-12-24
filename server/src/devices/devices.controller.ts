@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Post,
-  Put,
   Patch,
   Delete,
   Param,
@@ -17,7 +16,6 @@ import {
   CreateDeviceDto,
   DisconnectDeviceDto,
   UpdateDeviceDto,
-  UpdateWebhookDto,
 } from './dto/devices.dto';
 
 @ApiTags('Devices')
@@ -66,21 +64,6 @@ export class DevicesController {
   @Get(':id/qr')
   getQr(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.devicesService.getQr(user.id, id);
-  }
-
-  @Post(':id/rotate-key')
-  rotateKey(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.devicesService.rotateKey(user.id, id);
-  }
-
-  @Put(':id/webhook')
-  async updateWebhook(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: UpdateWebhookDto,
-  ) {
-    const device = await this.devicesService.updateWebhook(user.id, id, dto);
-    return { device };
   }
 
   @Delete(':id')

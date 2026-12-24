@@ -1,28 +1,59 @@
-import React, { useState } from 'react';
-import { Copy, ExternalLink, Terminal, Check } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Copy,
+  ExternalLink,
+  Terminal,
+  Check,
+  KeyRound,
+  Webhook,
+  Eye,
+  EyeOff,
+  RefreshCw,
+} from 'lucide-react';
+import { apiRequest } from '../lib/api.js';
+import { useConfirm } from '../context/ConfirmContext.jsx';
 import { Card, CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 
-export default function ApiDocs({ devices, notify }) {
+export default function ApiDocs({ user, devices, onUserUpdate, notify }) {
+  const confirm = useConfirm();
   const [selectedId, setSelectedId] = useState(devices[0]?.id || '');
   const [lang, setLang] = useState('curl');
   const [copied, setCopied] = useState(false);
+  const [keyRevealed, setKeyRevealed] = useState(false);
+  const [rotatingKey, setRotatingKey] = useState(false);
+  const [webhookUrl, setWebhookUrl] = useState(user?.webhookUrl || '');
+  const [savingWebhook, setSavingWebhook] = useState(false);
+
+  useEffect(() => {
+    setWebhookUrl(user?.webhookUrl || '');
+  }, [user?.webhookUrl]);
 
   const device = devices.find((d) => d.id === selectedId) || devices[0];
-  const apiKey = device?.apiKey || 'YOUR_DEVICE_API_KEY';
+  const deviceId = device?.id || 'YOUR_DEVICE_ID';
+  const apiKey = user?.apiKey || 'YOUR_ACCOUNT_API_KEY';
+  const maskedKey = user?.apiKey
+    ? `${user.apiKey.slice(0, 12)}••••••••${user.apiKey.slice(-4)}`
+    : 'Not generated';
   const baseUrl = window.location.origin;
 
   const snippets = {
     curl: {
-      label: 'cURL (Worldwide)',
+      label: 'cURL (Send)',
       code: `curl -X POST ${baseUrl}/api/v1/send \\
   -H "Content-Type: application/json" \\
   -H "x-api-key: ${apiKey}" \\
   -d '{
+    "deviceId": "${deviceId}",
     "to": "+1 415 555 2671",
     "message": "Hello! Your OTP is 482910"
   }'`,
+    },
+    devices: {
+      label: 'List Devices',
+      code: `curl -X GET ${baseUrl}/api/v1/devices \\
+  -H "x-api-key: ${apiKey}"`,
     },
     check: {
       label: 'Verify Number',
@@ -30,6 +61,7 @@ export default function ApiDocs({ devices, notify }) {
   -H "Content-Type: application/json" \\
   -H "x-api-key: ${apiKey}" \\
   -d '{
+    "deviceId": "${deviceId}",
     "phone": "+44 7911 123456"
   }'`,
     },
@@ -37,6 +69,7 @@ export default function ApiDocs({ devices, notify }) {
       label: 'Media Upload',
       code: `curl -X POST ${baseUrl}/api/v1/send \\
   -H "x-api-key: ${apiKey}" \\
+  -F "deviceId=${deviceId}" \\
   -F "to=+8801712345678" \\
   -F "message=Here is your invoice PDF" \\
   -F "media=@invoice.pdf"`,
@@ -50,6 +83,7 @@ export default function ApiDocs({ devices, notify }) {
     'x-api-key': '${apiKey}',
   },
   body: JSON.stringify({
+    deviceId: '${deviceId}',
     to: '+447911123456', // Any E.164 international number
     message: 'Order #1024 confirmed!',
   }),
@@ -68,6 +102,7 @@ curl_setopt_array($ch, [
     'x-api-key: ${apiKey}',
   ],
   CURLOPT_POSTFIELDS => json_encode([
+    'deviceId' => '${deviceId}',
     'to' => '+971501234567',
     'message' => 'Your verification code is 123456',
   ]),
@@ -83,6 +118,7 @@ res = requests.post(
     "${baseUrl}/api/v1/send",
     headers={"x-api-key": "${apiKey}"},
     json={
+        "deviceId": "${deviceId}",
         "to": "+919876543210",
         "message": "Hello from Python!",
     },
@@ -98,15 +134,63 @@ print(res.json())`,
     setTimeout(() => setCopied(false), 1800);
   }
 
+  function copyText(text, label) {
+    navigator.clipboard.writeText(text);
+    notify(`${label} copied to clipboard.`, 'success');
+  }
+
+  async function handleRotateKey() {
+    const ok = await confirm({
+      title: 'Rotate Account API Key?',
+      description:
+        'Existing REST API integrations using the current account key will immediately stop working.',
+      confirmLabel: 'Rotate Key',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setRotatingKey(true);
+    try {
+      const res = await apiRequest('/api/auth/rotate-key', { method: 'POST' });
+      if (res.user) onUserUpdate?.(res.user);
+      notify('Account API key rotated.', 'success');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setRotatingKey(false);
+    }
+  }
+
+  async function handleSaveWebhook(e) {
+    e.preventDefault();
+    setSavingWebhook(true);
+    try {
+      const res = await apiRequest('/api/auth/webhook', {
+        method: 'PUT',
+        body: { webhookUrl },
+      });
+      if (res.user) onUserUpdate?.(res.user);
+      notify(
+        res.webhookUrl
+          ? 'Account webhook URL saved.'
+          : 'Account webhook disabled.',
+        'success',
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingWebhook(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            Developer REST API
+            Developer REST API &amp; Webhook
           </h2>
           <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
-            Integrate WhatsApp OTPs, order alerts, and PDF invoices into any backend in minutes.
+            One account API key for all your devices, and one account webhook for all incoming updates.
           </p>
         </div>
 
@@ -117,12 +201,96 @@ print(res.json())`,
         </a>
       </div>
 
+      {/* Account API Key & Account Webhook */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <KeyRound size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Account API Key
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Works across all added devices on this account
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setKeyRevealed((v) => !v)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
+                title={keyRevealed ? 'Hide key' : 'Reveal key'}
+              >
+                {keyRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => user?.apiKey && copyText(user.apiKey, 'Account API Key')}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer"
+                title="Copy API key"
+              >
+                <Copy size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={handleRotateKey}
+                disabled={rotatingKey}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer disabled:opacity-50"
+                title="Rotate API key"
+              >
+                <RefreshCw size={14} className={rotatingKey ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 font-mono text-xs text-slate-800 dark:text-zinc-200 truncate">
+            {keyRevealed ? apiKey : maskedKey}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <form onSubmit={handleSaveWebhook} className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Webhook size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Account Webhook URL
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Pushes incoming message updates from all devices on this account
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={webhookUrl}
+                onChange={(e) => setWebhookUrl(e.target.value)}
+                placeholder="https://your-app.com/webhooks/whatsapp"
+                className="flex-1 h-10 px-3.5 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+              />
+              <Button type="submit" size="sm" disabled={savingWebhook}>
+                {savingWebhook ? 'Saving...' : 'Save'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      </div>
+
       {/* Device & Endpoint Strip */}
       <Card className="p-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-              Select Device (Auto-fills API Key)
+              Select Device (Pre-fills deviceId in snippets)
             </label>
             <select
               className="w-full h-10 px-3.5 rounded-xl text-sm bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
@@ -139,6 +307,10 @@ print(res.json())`,
           </div>
 
           <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
+              <Badge tone="blue" label="GET" />
+              <span className="text-slate-700 dark:text-zinc-300">/api/v1/devices</span>
+            </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
               <Badge tone="green" label="POST" />
               <span className="text-slate-700 dark:text-zinc-300">/api/v1/send</span>
@@ -196,18 +368,26 @@ print(res.json())`,
         <Card>
           <CardBody className="space-y-2">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Authentication Header
+              Authentication &amp; Device Selection
             </h3>
             <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-              Include your per-device key in the{' '}
+              Send your account key in the{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
                 x-api-key
               </code>{' '}
-              header (or as{' '}
+              header (or{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
                 Authorization: Bearer &lt;key&gt;
               </code>
-              ). Every API send automatically counts toward your plan&apos;s monthly message quota.
+              ). Specify{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
+                deviceId
+              </code>{' '}
+              in the body, query string, or{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
+                x-device-id
+              </code>{' '}
+              header to target any device on your account.
             </p>
           </CardBody>
         </Card>
@@ -215,15 +395,24 @@ print(res.json())`,
         <Card>
           <CardBody className="space-y-2">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Incoming Webhook Verification
+              Account Webhook Payload
             </h3>
             <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-              When a webhook secret is configured on a device, every POST delivery includes an
-              HMAC-SHA256 hex digest in the{' '}
+              Incoming messages from every device on your account are POSTed as JSON to your
+              account webhook URL (with 3 automatic exponential retries via BullMQ). Each payload
+              includes{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
-                X-Webhook-Signature
+                deviceId
+              </code>
+              ,{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
+                deviceName
+              </code>
+              , and{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200">
+                devicePhone
               </code>{' '}
-              header computed over the raw JSON request body.
+              so you can identify which device received the message.
             </p>
           </CardBody>
         </Card>

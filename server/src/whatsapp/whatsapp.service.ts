@@ -503,7 +503,12 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
 
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
-      select: { id: true, name: true, phone: true, webhookUrl: true, webhookSecret: true },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        user: { select: { webhookUrl: true } },
+      },
     });
 
     // Capture inbound WhatsApp quoted reply metadata if present
@@ -633,18 +638,20 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       }
     }
 
-    if (device?.webhookUrl) {
+    const accountWebhookUrl = device?.user?.webhookUrl;
+    if (accountWebhookUrl) {
       await this.webhookQueue.add(
         'deliver',
         {
           userId,
           deviceId,
-          url: device.webhookUrl,
-          secret: device.webhookSecret,
+          url: accountWebhookUrl,
+          secret: null,
           payload: {
             event: 'message.received',
             deviceId,
-            devicePhone: device.phone,
+            deviceName: device?.name || null,
+            devicePhone: device?.phone || null,
             from: senderPhone,
             pushName,
             text,

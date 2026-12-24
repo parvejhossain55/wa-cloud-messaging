@@ -22,32 +22,28 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('Missing API key (send x-api-key header)');
     }
 
-    const device = await this.prisma.device.findUnique({
+    const user = await this.prisma.user.findUnique({
       where: { apiKey },
       include: {
-        user: {
-          include: {
-            subscription: {
-              include: { plan: true },
-            },
-          },
+        subscription: {
+          include: { plan: true },
         },
       },
     });
 
-    if (!device) {
+    if (!user) {
       throw new UnauthorizedException('Invalid API key');
     }
 
-    if (!device.user.isActive) {
+    if (!user.isActive) {
       throw new ForbiddenException('Account is suspended');
     }
 
-    if (device.user.subscription && !device.user.subscription.plan.apiEnabled) {
+    if (user.subscription && !user.subscription.plan.apiEnabled) {
       throw new ForbiddenException('REST API access is not enabled on your current plan');
     }
 
-    req.device = device;
+    req.apiUser = user;
     return true;
   }
 }

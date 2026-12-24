@@ -14,6 +14,7 @@ import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { StorageService } from '../storage/storage.service';
 import { CAMPAIGN_QUEUE, WEBHOOK_QUEUE } from '../queues/queues.constants';
+import { generateApiKey } from '../common/utils/messaging.utils';
 import {
   AdminCreatePlanDto,
   AdminCreateUserDto,
@@ -364,6 +365,7 @@ export class AdminService {
         email,
         passwordHash,
         role: dto.role || 'user',
+        apiKey: generateApiKey(),
         subscription: {
           create: {
             planId: plan.id,
@@ -513,7 +515,16 @@ export class AdminService {
   async impersonateUser(targetUserId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: targetUserId },
-      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        isActive: true,
+        apiKey: true,
+        webhookUrl: true,
+        createdAt: true,
+      },
     });
     if (!user) throw new NotFoundException('User not found');
     if (!user.isActive) {
@@ -652,7 +663,7 @@ export class AdminService {
       where,
       orderBy: { createdAt: 'desc' },
       include: {
-        user: { select: { id: true, name: true, email: true, isActive: true } },
+        user: { select: { id: true, name: true, email: true, isActive: true, webhookUrl: true } },
         _count: { select: { messages: true, campaigns: true } },
       },
     });
@@ -664,7 +675,7 @@ export class AdminService {
         name: d.name,
         phone: rt.phone || d.phone,
         status: rt.status || d.status,
-        webhookUrl: d.webhookUrl,
+        webhookUrl: d.user.webhookUrl,
         createdAt: d.createdAt,
         owner: d.user,
         messageCount: d._count.messages,

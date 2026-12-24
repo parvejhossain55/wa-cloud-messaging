@@ -19,7 +19,6 @@ import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
-import CountrySelect from '../components/ui/CountrySelect.jsx';
 import LocalMediaPreview from '../components/ui/LocalMediaPreview.jsx';
 import WhatsAppPreview from '../components/WhatsAppPreview.jsx';
 
@@ -35,7 +34,7 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
   const [mediaFile, setMediaFile] = useState(null);
   const [delayMinSec, setDelayMinSec] = useState(6);
   const [delayMaxSec, setDelayMaxSec] = useState(15);
-  const [defaultCountry, setDefaultCountry] = useState('');
+  const [defaultCountry] = useState('BD');
   const [autoStart, setAutoStart] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -241,8 +240,8 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
                   />
                 </div>
 
-                {/* Anti-Ban Timing & Fallback Country */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                {/* Anti-Ban Timing */}
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
                       Min Delay (s)
@@ -265,16 +264,6 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
                       min="2"
                       value={delayMaxSec}
                       onChange={(e) => setDelayMaxSec(Number(e.target.value))}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                      Fallback Country (for local numbers)
-                    </label>
-                    <CountrySelect
-                      value={defaultCountry}
-                      onChange={setDefaultCountry}
-                      allowAuto
                     />
                   </div>
                 </div>

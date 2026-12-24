@@ -113,7 +113,7 @@ export class PlansService {
     if (subscription.status !== 'active') {
       throw new ForbiddenException('Your subscription is not active. Please renew or switch plans.');
     }
-    if (usage.devicesUsed >= plan.maxDevices) {
+    if (plan.maxDevices >= 0 && usage.devicesUsed >= plan.maxDevices) {
       throw new ForbiddenException(
         `Device limit reached (${usage.devicesUsed}/${plan.maxDevices} on ${plan.name} plan). Upgrade your plan to add more devices.`,
       );
@@ -125,7 +125,7 @@ export class PlansService {
     if (subscription.status !== 'active') {
       throw new ForbiddenException('Your subscription is not active.');
     }
-    if (usage.messagesThisMonth + count > plan.maxMessagesPerMonth) {
+    if (plan.maxMessagesPerMonth >= 0 && usage.messagesThisMonth + count > plan.maxMessagesPerMonth) {
       throw new ForbiddenException(
         `Monthly message quota reached (${usage.messagesThisMonth}/${plan.maxMessagesPerMonth} on ${plan.name} plan). Upgrade your plan to send more messages.`,
       );
@@ -137,12 +137,12 @@ export class PlansService {
     if (subscription.status !== 'active') {
       throw new ForbiddenException('Your subscription is not active.');
     }
-    if (usage.campaignsThisMonth >= plan.maxCampaignsPerMonth) {
+    if (plan.maxCampaignsPerMonth >= 0 && usage.campaignsThisMonth >= plan.maxCampaignsPerMonth) {
       throw new ForbiddenException(
         `Monthly campaign limit reached (${usage.campaignsThisMonth}/${plan.maxCampaignsPerMonth} on ${plan.name} plan). Upgrade your plan.`,
       );
     }
-    if (usage.messagesThisMonth + recipientCount > plan.maxMessagesPerMonth) {
+    if (plan.maxMessagesPerMonth >= 0 && usage.messagesThisMonth + recipientCount > plan.maxMessagesPerMonth) {
       const remaining = Math.max(0, plan.maxMessagesPerMonth - usage.messagesThisMonth);
       throw new ForbiddenException(
         `Campaign requires ${recipientCount} messages, but only ${remaining} remain in your ${plan.name} monthly quota.`,
@@ -155,7 +155,7 @@ export class PlansService {
     if (subscription.status !== 'active') {
       throw new ForbiddenException('Your subscription is not active.');
     }
-    if (usage.autoRepliesUsed >= plan.maxAutoReplies) {
+    if (plan.maxAutoReplies >= 0 && usage.autoRepliesUsed >= plan.maxAutoReplies) {
       throw new ForbiddenException(
         `Auto-reply rule limit reached (${usage.autoRepliesUsed}/${plan.maxAutoReplies} on ${plan.name} plan). Upgrade your plan.`,
       );

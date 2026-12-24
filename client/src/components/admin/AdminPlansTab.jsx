@@ -81,10 +81,19 @@ export default function AdminPlansTab({ notify }) {
         name: form.name.trim(),
         description: form.description.trim(),
         priceMonthlyCents: Math.max(0, Math.round(Number(form.priceDollars || 0) * 100)),
-        maxDevices: Math.max(1, Number(form.maxDevices) || 1),
-        maxMessagesPerMonth: Math.max(1, Number(form.maxMessagesPerMonth) || 100),
-        maxCampaignsPerMonth: Math.max(0, Number(form.maxCampaignsPerMonth) || 0),
-        maxAutoReplies: Math.max(0, Number(form.maxAutoReplies) || 0),
+        maxDevices: Number(form.maxDevices) < 0 ? -1 : Math.max(1, Number(form.maxDevices) || 1),
+        maxMessagesPerMonth:
+          Number(form.maxMessagesPerMonth) < 0
+            ? -1
+            : Math.max(1, Number(form.maxMessagesPerMonth) || 100),
+        maxCampaignsPerMonth:
+          Number(form.maxCampaignsPerMonth) < 0
+            ? -1
+            : Math.max(0, Number(form.maxCampaignsPerMonth) || 0),
+        maxAutoReplies:
+          Number(form.maxAutoReplies) < 0
+            ? -1
+            : Math.max(0, Number(form.maxAutoReplies) || 0),
         webhooksEnabled: Boolean(form.webhooksEnabled),
         apiEnabled: Boolean(form.apiEnabled),
         isActive: Boolean(form.isActive),
@@ -211,10 +220,18 @@ export default function AdminPlansTab({ notify }) {
 
                 <ul className="mt-4 space-y-1.5 text-xs text-slate-700 dark:text-zinc-300">
                   {[
-                    `${formatNumber(p.maxDevices)} WhatsApp device(s)`,
-                    `${formatNumber(p.maxMessagesPerMonth)} messages / month`,
-                    `${formatNumber(p.maxCampaignsPerMonth)} campaigns / month`,
-                    `${formatNumber(p.maxAutoReplies)} auto-reply rules`,
+                    p.maxDevices < 0
+                      ? 'Unlimited WhatsApp devices'
+                      : `${formatNumber(p.maxDevices)} WhatsApp device(s)`,
+                    p.maxMessagesPerMonth < 0
+                      ? 'Unlimited messages / month'
+                      : `${formatNumber(p.maxMessagesPerMonth)} messages / month`,
+                    p.maxCampaignsPerMonth < 0
+                      ? 'Unlimited campaigns / month'
+                      : `${formatNumber(p.maxCampaignsPerMonth)} campaigns / month`,
+                    p.maxAutoReplies < 0
+                      ? 'Unlimited auto-reply rules'
+                      : `${formatNumber(p.maxAutoReplies)} auto-reply rules`,
                     `REST API: ${p.apiEnabled ? 'Enabled' : 'Disabled'} · Webhooks: ${p.webhooksEnabled ? 'Enabled' : 'Disabled'}`,
                   ].map((line) => (
                     <li key={line} className="flex items-center gap-2">
@@ -313,12 +330,12 @@ export default function AdminPlansTab({ notify }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Max Devices
+                Max Devices (-1 = Unlimited)
               </label>
               <input
                 className={inputClass}
                 type="number"
-                min="1"
+                min="-1"
                 value={form.maxDevices}
                 onChange={(e) => setForm({ ...form, maxDevices: e.target.value })}
                 required
@@ -326,12 +343,12 @@ export default function AdminPlansTab({ notify }) {
             </div>
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Msgs / Month
+                Msgs / Mo (-1 = Unlim.)
               </label>
               <input
                 className={inputClass}
                 type="number"
-                min="1"
+                min="-1"
                 value={form.maxMessagesPerMonth}
                 onChange={(e) => setForm({ ...form, maxMessagesPerMonth: e.target.value })}
                 required
@@ -342,12 +359,12 @@ export default function AdminPlansTab({ notify }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Campaigns / Month
+                Campaigns / Month (-1 = Unlimited)
               </label>
               <input
                 className={inputClass}
                 type="number"
-                min="0"
+                min="-1"
                 value={form.maxCampaignsPerMonth}
                 onChange={(e) => setForm({ ...form, maxCampaignsPerMonth: e.target.value })}
                 required
@@ -355,12 +372,12 @@ export default function AdminPlansTab({ notify }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Auto-Reply Rules
+                Auto-Reply Rules (-1 = Unlimited)
               </label>
               <input
                 className={inputClass}
                 type="number"
-                min="0"
+                min="-1"
                 value={form.maxAutoReplies}
                 onChange={(e) => setForm({ ...form, maxAutoReplies: e.target.value })}
                 required

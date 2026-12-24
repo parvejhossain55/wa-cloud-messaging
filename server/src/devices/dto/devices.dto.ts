@@ -19,13 +19,3 @@ export class DisconnectDeviceDto {
   @IsBoolean()
   logout?: boolean;
 }
-
-export class UpdateWebhookDto {
-  @IsOptional()
-  @IsString()
-  webhookUrl?: string;
-
-  @IsOptional()
-  @IsString()
-  webhookSecret?: string;
-}
