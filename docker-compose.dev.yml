@@ -3,7 +3,7 @@
 # Then run `npm run start:dev` in server/ and `npm run dev` in client/
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18.7-alpine
     container_name: wa_cloud_postgres_dev
     restart: unless-stopped
     environment:
@@ -13,7 +13,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - postgres_dev_data:/var/lib/postgresql/data
+      - postgres_dev_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-wa_cloud_saas}"]
       interval: 10s
@@ -21,7 +21,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.2.13-alpine
     container_name: wa_cloud_redis_dev
     restart: unless-stopped
     ports:
