@@ -466,6 +466,19 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
 
     let mediaKey: string | null = null;
     let mediaOriginalName: string | null = mediaInfo?.originalName || null;
+    if (
+      mediaOriginalName &&
+      waMsgId &&
+      mediaOriginalName.startsWith('whatsapp-') &&
+      mediaInfo?.mediaType !== 'document'
+    ) {
+      const dot = mediaOriginalName.lastIndexOf('.');
+      const shortId = waMsgId.slice(0, 8);
+      mediaOriginalName =
+        dot > 0
+          ? `${mediaOriginalName.slice(0, dot)}-${shortId}${mediaOriginalName.slice(dot)}`
+          : `${mediaOriginalName}-${shortId}`;
+    }
     let mediaType: MediaType = mediaInfo?.mediaType || 'none';
 
     // Download actual inbound media from WhatsApp and persist to S3 / MinIO (up to 16MB)
@@ -507,6 +520,11 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         id: true,
         name: true,
         phone: true,
+        awayEnabled: true,
+        awayMessage: true,
+        awayStartAt: true,
+        awayEndAt: true,
+        awayCooldownMin: true,
         user: { select: { webhookUrl: true } },
       },
     });
@@ -603,7 +621,49 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       timestamp: saved.createdAt.toISOString(),
     });
 
-    if (text) {
+    // Away / Out-of-Office Auto-Reply (takes priority over keyword rules with cooldown)
+    let awaySent = false;
+    if (device?.awayEnabled && device?.awayMessage?.trim()) {
+      const now = new Date();
+      const afterStart = !device.awayStartAt || now >= device.awayStartAt;
+      const beforeEnd = !device.awayEndAt || now <= device.awayEndAt;
+      if (afterStart && beforeEnd) {
+        const cooldownMs = Math.max(1, device.awayCooldownMin || 60) * 60 * 1000;
+        const since = new Date(now.getTime() - cooldownMs);
+        const recentAway = await this.prisma.message.findFirst({
+          where: {
+            userId,
+            deviceId,
+            recipient: senderPhone,
+            direction: 'outbound',
+            source: 'auto_reply',
+            createdAt: { gte: since },
+          },
+          select: { id: true },
+        });
+        if (!recentAway) {
+          try {
+            await this.sendMessage({
+              userId,
+              deviceId,
+              recipient: senderPhone,
+              recipientName: pushName,
+              text: device.awayMessage,
+              source: 'auto_reply',
+            });
+            awaySent = true;
+          } catch (err) {
+            this.logger.warn(
+              `[away-reply] Failed on device ${deviceId}: ${(err as Error).message}`,
+            );
+          }
+        } else {
+          awaySent = true; // within cooldown window, skip repeating away/auto reply
+        }
+      }
+    }
+
+    if (!awaySent && text) {
       const rules = await this.prisma.autoReply.findMany({
         where: {
           userId,
@@ -640,6 +700,11 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
 
     const accountWebhookUrl = device?.user?.webhookUrl;
     if (accountWebhookUrl) {
+      const publicBase = (
+        process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT || 4000}`
+      ).replace(/\/+$/, '');
+      const mediaUrl = mediaKey ? `${publicBase}/api/v1/media/${saved.id}` : null;
+
       await this.webhookQueue.add(
         'deliver',
         {
@@ -657,6 +722,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
             text,
             mediaType,
             mediaOriginalName,
+            mediaUrl,
             waMessageId: waMsgId,
             timestamp: new Date().toISOString(),
           },
@@ -880,6 +946,28 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       if (!Array.isArray(updates) || !updates.length) return;
       this.handleMessageReceiptUpdate(userId, deviceId, updates).catch((err) => {
         this.logger.error(`[receipt] Error on device ${deviceId}: ${err.message}`);
+      });
+    });
+
+    sock.ev.on('message-receipt.update', async (receipts) => {
+      if (!Array.isArray(receipts) || !receipts.length) return;
+      const mapped = receipts
+        .map((item) => {
+          const r = item?.receipt;
+          if (!item?.key?.id || !r) return null;
+          const status = r.readTimestamp || r.playedTimestamp
+            ? 4
+            : r.receiptTimestamp
+            ? 3
+            : null;
+          if (!status) return null;
+          return { key: item.key, update: { status } };
+        })
+        .filter((x): x is { key: any; update: { status: number } } => Boolean(x));
+
+      if (!mapped.length) return;
+      this.handleMessageReceiptUpdate(userId, deviceId, mapped).catch((err) => {
+        this.logger.error(`[receipt-update] Error on device ${deviceId}: ${err.message}`);
       });
     });
 

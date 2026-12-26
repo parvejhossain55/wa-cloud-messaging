@@ -9,6 +9,7 @@ import Devices from './pages/Devices.jsx';
 import Inbox from './pages/Inbox.jsx';
 import SingleSend from './pages/SingleSend.jsx';
 import Campaigns from './pages/Campaigns.jsx';
+import Templates from './pages/Templates.jsx';
 import Automation from './pages/Automation.jsx';
 import Logs from './pages/Logs.jsx';
 import Billing from './pages/Billing.jsx';
@@ -16,6 +17,24 @@ import ApiDocs from './pages/ApiDocs.jsx';
 import Admin from './pages/Admin.jsx';
 
 const ADMIN_RETURN_TOKEN_KEY = 'wa_cloud_admin_return_token';
+const VALID_PAGES = new Set([
+  'overview',
+  'devices',
+  'inbox',
+  'single',
+  'campaigns',
+  'templates',
+  'automation',
+  'logs',
+  'billing',
+  'api',
+  'admin',
+]);
+
+function readPageFromHash() {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  return VALID_PAGES.has(raw) ? raw : 'overview';
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -27,7 +46,21 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [apiError, setApiError] = useState('');
   const [sseConnected, setSseConnected] = useState(false);
-  const [page, setPage] = useState('overview');
+  const [page, setPageState] = useState(readPageFromHash);
+
+  const setPage = useCallback((nextPage) => {
+    const safe = VALID_PAGES.has(nextPage) ? nextPage : 'overview';
+    setPageState(safe);
+    if (window.location.hash !== `#${safe}`) {
+      window.location.hash = safe;
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setPageState(readPageFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [devices, setDevices] = useState([]);
   const [qrMap, setQrMap] = useState({});
   const [qrDevice, setQrDevice] = useState(null);
@@ -281,6 +314,7 @@ export default function App() {
             notify={notify}
           />
         )}
+        {page === 'templates' && <Templates notify={notify} />}
         {page === 'automation' && (
           <Automation devices={devices} onChanged={refreshBilling} notify={notify} />
         )}

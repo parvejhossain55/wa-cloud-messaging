@@ -64,10 +64,17 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
     'w-full h-11 px-3.5 rounded-xl text-sm bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all';
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50 dark:bg-zinc-950">
+    <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50 dark:bg-[#09090b]">
       {/* Left Showcase Panel (Desktop) */}
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-zinc-950 text-white relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(16,185,129,0.22),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(20,184,166,0.16),_transparent_55%)] pointer-events-none" />
+      <div className="hidden lg:flex flex-col justify-between p-12 xl:p-14 bg-[#070b0a] text-white relative overflow-hidden lg:border-r lg:border-white/[0.06]">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_10%_10%,_rgba(16,185,129,0.2),_transparent_60%),radial-gradient(ellipse_60%_50%_at_90%_95%,_rgba(20,184,166,0.14),_transparent_60%)] pointer-events-none" />
+        <div
+          className="absolute inset-0 opacity-[0.18] pointer-events-none"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(148,163,184,0.35) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+          }}
+        />
 
         <div className="relative z-10 flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-lg shadow-emerald-500/25">
@@ -79,7 +86,7 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
           </div>
         </div>
 
-        <div className="relative z-10 max-w-md space-y-8 my-auto">
+        <div className="relative z-10 max-w-lg w-full lg:mx-auto space-y-8 my-auto">
           <div>
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30 mb-4">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -109,12 +116,15 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
           </div>
 
           {/* Mini Live Bubble Mock */}
-          <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
+          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] backdrop-blur-sm shadow-2xl shadow-black/40">
             <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2.5">
-              <span className="font-mono">POST /api/v1/send</span>
-              <span className="text-emerald-400 font-semibold">200 OK · 142ms</span>
+              <span className="font-mono flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                POST /api/v1/send
+              </span>
+              <span className="text-emerald-400 font-semibold font-mono">200 OK · 142ms</span>
             </div>
-            <div className="bg-emerald-600/20 border border-emerald-500/30 rounded-xl rounded-tr-sm p-3 text-xs text-zinc-100">
+            <div className="bg-emerald-500/[0.12] border border-emerald-500/25 rounded-xl rounded-tr-sm p-3 text-xs text-zinc-100 leading-relaxed">
               Hi Rahim! Your order <strong>#1042</strong> has been confirmed and is ready for dispatch.
               <div className="flex items-center justify-end gap-1 mt-1.5 text-[10px] text-emerald-300">
                 <span>10:24 AM</span>
@@ -125,13 +135,14 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
         </div>
 
         <div className="relative z-10 text-xs text-zinc-500">
-          Powered by NestJS · PostgreSQL · Redis BullMQ · S3 Storage
+          Powered by The Premium IT Ltd.
         </div>
       </div>
 
       {/* Right Auth Form Panel */}
-      <div className="flex flex-col justify-center items-center p-5 sm:p-8 relative">
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+      <div className="flex flex-col justify-center items-center p-5 sm:p-8 relative overflow-hidden">
+        <div className="hidden dark:block absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,_rgba(16,185,129,0.08),_transparent_65%)] pointer-events-none" />
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-10">
           <Button
             variant="secondary"
             size="icon-sm"
@@ -142,7 +153,7 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
           </Button>
         </div>
 
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-[440px] relative z-10">
           {/* Mobile Brand Header */}
           <div className="lg:hidden flex items-center justify-center gap-2.5 mb-7">
             <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
@@ -158,7 +169,7 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 shadow-sm">
+          <div className="bg-white dark:bg-zinc-900/85 backdrop-blur-sm border border-slate-200/80 dark:border-white/[0.08] rounded-2xl p-6 sm:p-8 shadow-sm dark:shadow-2xl dark:shadow-black/50">
             <div className="mb-6">
               <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
                 {mode === 'login' ? 'Welcome back' : 'Create your account'}
@@ -281,21 +292,6 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
                 {!loading && <ArrowRight size={16} />}
               </Button>
             </form>
-
-            {mode === 'login' && (
-              <div className="mt-5 pt-5 border-t border-slate-100 dark:border-zinc-800/80 text-center">
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Default seeded admin:{' '}
-                  <span className="font-mono text-slate-700 dark:text-zinc-300">
-                    admin@wacloud.local
-                  </span>{' '}
-                  /{' '}
-                  <span className="font-mono text-slate-700 dark:text-zinc-300">
-                    admin123456
-                  </span>
-                </p>
-              </div>
-            )}
           </div>
         </div>
       </div>

@@ -16,6 +16,7 @@ import { apiRequest, getMediaUrl } from '../../lib/api.js';
 import { formatContactDisplay, getInitials } from '../../lib/format.js';
 import Button from '../ui/Button.jsx';
 import Badge from '../ui/Badge.jsx';
+import WhatsAppText from '../ui/WhatsAppText.jsx';
 import MediaAttachment from './MediaAttachment.jsx';
 
 export default function MessageDetailDrawer({
@@ -191,8 +192,8 @@ export default function MessageDetailDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Explicit From -> To Flow Banner */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-zinc-950/80 border border-slate-200/80 dark:border-zinc-800 space-y-2.5">
+          {/* Compact Status + Route Banner */}
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-zinc-950/70 border border-slate-200/80 dark:border-zinc-800 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge
@@ -200,7 +201,10 @@ export default function MessageDetailDrawer({
                   label={isInbound ? 'Inbound' : 'Outbound'}
                 />
                 <Badge status={message.status} dot />
-                <Badge tone="gray" label={message.campaignName ? `Campaign: ${message.campaignName}` : message.source} />
+                <Badge
+                  tone="gray"
+                  label={message.campaignName ? `Campaign: ${message.campaignName}` : message.source}
+                />
               </div>
               {onOpenInbox && (
                 <Button
@@ -211,17 +215,17 @@ export default function MessageDetailDrawer({
                     onClose();
                   }}
                 >
-                  <MessagesSquare size={12} /> Inbox
+                  <MessagesSquare size={12} /> Open Chat
                 </Button>
               )}
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-200">
-              <span className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 truncate max-w-[44%]">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 font-medium truncate">
                 {fromLabel}
               </span>
               <ArrowRight size={14} className="text-emerald-500 shrink-0" />
-              <span className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 truncate max-w-[44%]">
+              <span className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 font-medium truncate">
                 {toLabel}
               </span>
             </div>
@@ -235,7 +239,7 @@ export default function MessageDetailDrawer({
 
             {message.body && (
               <p className="text-sm text-slate-800 dark:text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
-                {message.body}
+                <WhatsAppText text={message.body} />
               </p>
             )}
 
@@ -254,58 +258,93 @@ export default function MessageDetailDrawer({
           </div>
 
           {/* Delivery Lifecycle Timeline */}
-          <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Delivery Timeline
+          <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Delivery Timeline
+              </div>
+              {message.createdAt && (
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  {new Date(message.createdAt).toLocaleDateString()}
+                </span>
+              )}
             </div>
-            <div className="space-y-3">
-              {timelineSteps.map((step, i) => (
-                <div key={step.label} className="flex items-start gap-3">
-                  <div className="flex flex-col items-center">
-                    <span
-                      className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 ${
-                        !step.done
-                          ? 'bg-slate-100 dark:bg-zinc-800 text-slate-400'
-                          : step.tone === 'red'
-                          ? 'bg-rose-500/15 text-rose-500'
-                          : step.tone === 'blue'
-                          ? 'bg-sky-500/15 text-sky-500'
-                          : 'bg-emerald-500/15 text-emerald-500'
-                      }`}
-                    >
-                      {step.tone === 'red' ? (
-                        <AlertCircle size={12} />
-                      ) : step.done ? (
-                        <Check size={12} strokeWidth={2.5} />
-                      ) : (
-                        <Clock size={11} />
+
+            <div>
+              {timelineSteps.map((step, i) => {
+                const isLast = i === timelineSteps.length - 1;
+                const nextDone = !isLast && timelineSteps[i + 1]?.done;
+                const timeText =
+                  step.done && step.time
+                    ? new Date(step.time).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })
+                    : 'Waiting...';
+
+                return (
+                  <div key={step.label} className="flex items-stretch gap-3">
+                    <div className="flex flex-col items-center">
+                      <span
+                        className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 ${
+                          !step.done
+                            ? 'bg-slate-100 dark:bg-zinc-800 text-slate-400'
+                            : step.tone === 'red'
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : step.tone === 'blue'
+                            ? 'bg-sky-500/15 text-sky-500'
+                            : 'bg-emerald-500/15 text-emerald-500'
+                        }`}
+                      >
+                        {step.tone === 'red' ? (
+                          <AlertCircle size={12} />
+                        ) : step.done ? (
+                          <Check size={12} strokeWidth={2.5} />
+                        ) : (
+                          <Clock size={11} />
+                        )}
+                      </span>
+                      {!isLast && (
+                        <span
+                          className={`w-px flex-1 min-h-[20px] ${
+                            nextDone
+                              ? step.tone === 'blue'
+                                ? 'bg-sky-500/40'
+                                : 'bg-emerald-500/40'
+                              : 'bg-slate-200 dark:bg-zinc-800'
+                          }`}
+                        />
                       )}
-                    </span>
-                    {i < timelineSteps.length - 1 && (
-                      <span className="w-px h-4 bg-slate-200 dark:bg-zinc-800 mt-1" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 -mt-0.5">
-                    <div
-                      className={`text-xs font-semibold ${
-                        step.done
-                          ? 'text-slate-900 dark:text-zinc-100'
-                          : 'text-slate-400 dark:text-zinc-500'
-                      }`}
-                    >
-                      {step.label}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                      {step.done && step.time ? new Date(step.time).toLocaleString() : 'Waiting...'}
+
+                    <div className={`min-w-0 flex-1 ${isLast ? '' : 'pb-4'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-xs font-semibold truncate ${
+                            step.done
+                              ? 'text-slate-900 dark:text-zinc-100'
+                              : 'text-slate-400 dark:text-zinc-500'
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                        <span
+                          title={step.done && step.time ? new Date(step.time).toLocaleString() : undefined}
+                          className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 shrink-0"
+                        >
+                          {timeText}
+                        </span>
+                      </div>
+                      {step.note && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                          {step.note}
+                        </p>
+                      )}
                     </div>
-                    {step.note && (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
-                        {step.note}
-                      </p>
-                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {message.status === 'failed' && !isInbound && (
@@ -313,26 +352,6 @@ export default function MessageDetailDrawer({
                 <RotateCcw size={12} /> {retrying ? 'Retrying...' : 'Retry Sending'}
               </Button>
             )}
-          </div>
-
-          {/* Technical Metadata */}
-          <div className="rounded-2xl border border-slate-200/80 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800/80 text-xs">
-            {[
-              { label: 'Device', value: message.deviceName || message.deviceId },
-              { label: 'WhatsApp Message ID', value: message.waMessageId || '—', mono: true },
-              { label: 'Log Record ID', value: `#${message.id}`, mono: true },
-            ].map((row) => (
-              <div key={row.label} className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-                <span className="text-slate-500 dark:text-zinc-400 shrink-0">{row.label}</span>
-                <span
-                  className={`text-slate-900 dark:text-zinc-100 truncate text-right ${
-                    row.mono ? 'font-mono text-[11px]' : 'font-medium'
-                  }`}
-                >
-                  {row.value}
-                </span>
-              </div>
-            ))}
           </div>
         </div>
 

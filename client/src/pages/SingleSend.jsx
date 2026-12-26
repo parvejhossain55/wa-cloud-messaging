@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Send,
   UploadCloud,
@@ -29,13 +29,58 @@ export default function SingleSend({ devices, onSent, notify }) {
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState(null);
+  const [templates, setTemplates] = useState([]);
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    apiRequest('/api/templates')
+      .then((res) => setTemplates(res.templates || []))
+      .catch(() => {});
+  }, []);
 
   const selectedDeviceId = deviceId || connected[0]?.id || devices[0]?.id || '';
   const selectedDevice = devices.find((d) => d.id === selectedDeviceId);
   const liveParsed = parseClientPhone(to, country);
 
+  function insertLinePrefix(prefix, numbered = false) {
+    const el = textareaRef.current;
+    if (!el) {
+      setMessage((prev) => `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}${prefix}item`);
+      return;
+    }
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    const lineStart = message.lastIndexOf('\n', start - 1) + 1;
+    const lineEndIdx = message.indexOf('\n', end);
+    const lineEnd = lineEndIdx === -1 ? message.length : lineEndIdx;
+    const block = message.slice(lineStart, lineEnd);
+    const lines = block.split('\n');
+    const updated = lines
+      .map((line, idx) => `${numbered ? `${idx + 1}. ` : prefix}${line || 'item'}`)
+      .join('\n');
+    const next = `${message.slice(0, lineStart)}${updated}${message.slice(lineEnd)}`;
+    setMessage(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + updated.length);
+    });
+  }
+
   function appendFormat(wrapper) {
-    setMessage((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${wrapper}text${wrapper}`);
+    const el = textareaRef.current;
+    if (!el) {
+      setMessage((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${wrapper}text${wrapper}`);
+      return;
+    }
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    const selected = message.slice(start, end) || 'text';
+    const next = `${message.slice(0, start)}${wrapper}${selected}${wrapper}${message.slice(end)}`;
+    setMessage(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + wrapper.length, start + wrapper.length + selected.length);
+    });
   }
 
   async function handleVerifyNumber() {
@@ -210,6 +255,26 @@ export default function SingleSend({ devices, onSent, notify }) {
 
               {/* Message Textarea */}
               <div>
+                {templates.length > 0 && (
+                  <div className="mb-2.5">
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const found = templates.find((t) => String(t.id) === e.target.value);
+                        if (found) setMessage(found.body);
+                        e.target.value = '';
+                      }}
+                      className="w-full h-9 px-3 rounded-xl text-xs bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                    >
+                      <option value="">Insert saved template...</option>
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                     Message / Caption
@@ -218,6 +283,7 @@ export default function SingleSend({ devices, onSent, notify }) {
                     <button
                       type="button"
                       onClick={() => appendFormat('*')}
+                      title="Bold (*text*)"
                       className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-bold hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
                     >
                       B
@@ -225,9 +291,50 @@ export default function SingleSend({ devices, onSent, notify }) {
                     <button
                       type="button"
                       onClick={() => appendFormat('_')}
+                      title="Italic (_text_)"
                       className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 italic hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
                     >
                       I
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => appendFormat('~')}
+                      title="Strikethrough (~text~)"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 line-through hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
+                    >
+                      S
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => appendFormat('`')}
+                      title="Inline Code (`text`)"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-mono hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
+                    >
+                      &lt;/&gt;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insertLinePrefix('- ')}
+                      title="Bulleted List (- item)"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-bold hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
+                    >
+                      • List
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insertLinePrefix('1. ', true)}
+                      title="Numbered List (1. item)"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
+                    >
+                      1.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insertLinePrefix('> ')}
+                      title="Quote (> text)"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 font-bold hover:bg-slate-200 dark:hover:bg-zinc-700 cursor-pointer"
+                    >
+                      &gt;
                     </button>
                     <span className="text-slate-400 dark:text-zinc-500 ml-1 tabular-nums">
                       {message.length} chars
@@ -235,6 +342,7 @@ export default function SingleSend({ devices, onSent, notify }) {
                   </div>
                 </div>
                 <textarea
+                  ref={textareaRef}
                   rows={5}
                   className="w-full p-3.5 rounded-xl text-sm bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 resize-y"
                   placeholder="Write your WhatsApp message..."

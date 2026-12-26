@@ -107,6 +107,7 @@ model User {
   campaigns    Campaign[]
   messages     Message[]
   autoReplies  AutoReply[]
+  templates    MessageTemplate[]
   webhookLogs  WebhookLog[]
 
   @@map("users")
@@ -135,10 +136,15 @@ model Device {
   name          String
   phone         String?
   status        DeviceStatus @default(disconnected)
-  apiKey        String?      @unique @map("api_key")
-  webhookUrl    String?      @map("webhook_url")
-  webhookSecret String?      @map("webhook_secret")
-  createdAt     DateTime     @default(now()) @map("created_at")
+  apiKey          String?      @unique @map("api_key")
+  webhookUrl      String?      @map("webhook_url")
+  webhookSecret   String?      @map("webhook_secret")
+  awayEnabled     Boolean      @default(false) @map("away_enabled")
+  awayMessage     String?      @map("away_message")
+  awayStartAt     DateTime?    @map("away_start_at")
+  awayEndAt       DateTime?    @map("away_end_at")
+  awayCooldownMin Int          @default(60) @map("away_cooldown_min")
+  createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt     DateTime     @updatedAt @map("updated_at")
 
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -264,6 +270,20 @@ model WebhookLog {
   @@index([userId, createdAt])
   @@index([deviceId])
   @@map("webhook_logs")
+}
+
+model MessageTemplate {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id")
+  name      String
+  body      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("message_templates")
 }
 
 model PlatformSetting {

@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Patch,
   Delete,
   Param,
@@ -15,6 +16,7 @@ import { DevicesService } from './devices.service';
 import {
   CreateDeviceDto,
   DisconnectDeviceDto,
+  UpdateAwayModeDto,
   UpdateDeviceDto,
 } from './dto/devices.dto';
 
@@ -64,6 +66,16 @@ export class DevicesController {
   @Get(':id/qr')
   getQr(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.devicesService.getQr(user.id, id);
+  }
+
+  @Put(':id/away')
+  async updateAwayMode(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateAwayModeDto,
+  ) {
+    const device = await this.devicesService.updateAwayMode(user.id, id, dto);
+    return { device };
   }
 
   @Delete(':id')

@@ -509,7 +509,7 @@ export class MessagesService {
                COUNT(*) FILTER (WHERE direction = 'outbound' AND status = 'failed')::int AS failed
         FROM messages
         WHERE user_id = ${userId}
-          AND created_at >= CURRENT_DATE - INTERVAL '6 days'
+          AND created_at >= CURRENT_DATE - INTERVAL '9 days'
         GROUP BY DATE_TRUNC('day', created_at)
         ORDER BY day ASC
       `,

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCheck, FileText, Phone, Video } from 'lucide-react';
 import { detectLocalMediaKind } from './inbox/inboxUtils.js';
+import WhatsAppText from './ui/WhatsAppText.jsx';
 
 export default function WhatsAppPreview({
   recipient,
@@ -101,7 +102,7 @@ export default function WhatsAppPreview({
             <div className="px-3 py-2">
               <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
                 {message?.trim() ? (
-                  message
+                  <WhatsAppText text={message} />
                 ) : (
                   <span className="italic opacity-60">
                     Your WhatsApp message will appear here...

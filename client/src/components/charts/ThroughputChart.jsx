@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BarChart3, TrendingUp } from 'lucide-react';
 import { formatNumber } from '../../lib/format.js';
 
-function padLast7Days(daily = []) {
+function padLast10Days(daily = []) {
   const byDay = new Map();
   let latestMs = Date.now();
 
@@ -23,7 +23,7 @@ function padLast7Days(daily = []) {
   anchor.setUTCHours(0, 0, 0, 0);
 
   const result = [];
-  for (let offset = 6; offset >= 0; offset -= 1) {
+  for (let offset = 9; offset >= 0; offset -= 1) {
     const d = new Date(anchor.getTime() - offset * 86400000);
     const iso = d.toISOString().slice(0, 10);
     const hit = byDay.get(iso) || { sent: 0, failed: 0 };
@@ -74,7 +74,7 @@ export default function ThroughputChart({ daily = [], uid = 'throughput' }) {
   const [mode, setMode] = useState('area'); // 'area' | 'bars'
   const [hoveredIdx, setHoveredIdx] = useState(null);
 
-  const series = useMemo(() => padLast7Days(daily), [daily]);
+  const series = useMemo(() => padLast10Days(daily), [daily]);
 
   const totals = useMemo(() => {
     const sent = series.reduce((a, r) => a + r.sent, 0);
@@ -129,7 +129,7 @@ export default function ThroughputChart({ daily = [], uid = 'throughput' }) {
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           <div>
             <div className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
-              7-Day Sent
+              10-Day Sent
             </div>
             <div className="font-display text-lg font-bold text-slate-900 dark:text-white tabular-nums leading-tight mt-0.5">
               {formatNumber(totals.sent)}
@@ -234,7 +234,7 @@ export default function ThroughputChart({ daily = [], uid = 'throughput' }) {
           viewBox={`0 0 ${W} ${H}`}
           className="w-full h-52 sm:h-56 overflow-visible"
           role="img"
-          aria-label="7-Day Message Throughput chart"
+          aria-label="10-Day Message Throughput chart"
         >
           <defs>
             <linearGradient id={`${uid}-sent-grad`} x1="0" y1="0" x2="0" y2="1">
@@ -341,10 +341,10 @@ export default function ThroughputChart({ daily = [], uid = 'throughput' }) {
               })}
             </>
           ) : (
-            /* Sleek Rounded 7-Day Column Bars */
+            /* Sleek Rounded 10-Day Column Bars */
             series.map((row, idx) => {
               const cx = getX(idx);
-              const barW = 28;
+              const barW = 22;
               const isHover = hoveredIdx === idx;
               const sentH = row.sent > 0 ? Math.max(5, (row.sent / yMax) * plotH) : 0;
               const failH = row.failed > 0 ? Math.max(4, (row.failed / yMax) * plotH) : 0;

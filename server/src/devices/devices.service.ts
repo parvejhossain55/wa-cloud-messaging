@@ -6,7 +6,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
-import { CreateDeviceDto, UpdateDeviceDto } from './dto/devices.dto';
+import {
+  CreateDeviceDto,
+  UpdateAwayModeDto,
+  UpdateDeviceDto,
+} from './dto/devices.dto';
 
 @Injectable()
 export class DevicesService {
@@ -89,6 +93,39 @@ export class DevicesService {
       phone: rt.phone || device.phone,
       qrDataUrl: rt.qrDataUrl,
     };
+  }
+
+  async updateAwayMode(userId: string, deviceId: string, dto: UpdateAwayModeDto) {
+    await this.findOwnedOrThrow(userId, deviceId);
+
+    const awayMessage = String(dto.awayMessage || '').trim();
+    if (dto.awayEnabled && !awayMessage) {
+      throw new BadRequestException('Away message is required when Away Mode is enabled');
+    }
+
+    const startAt = dto.awayStartAt ? new Date(dto.awayStartAt) : null;
+    const endAt = dto.awayEndAt ? new Date(dto.awayEndAt) : null;
+
+    if (startAt && Number.isNaN(startAt.getTime())) {
+      throw new BadRequestException('Invalid away start date/time');
+    }
+    if (endAt && Number.isNaN(endAt.getTime())) {
+      throw new BadRequestException('Invalid away end date/time');
+    }
+    if (startAt && endAt && endAt <= startAt) {
+      throw new BadRequestException('End time must be after start time');
+    }
+
+    return this.prisma.device.update({
+      where: { id: deviceId },
+      data: {
+        awayEnabled: Boolean(dto.awayEnabled),
+        awayMessage: awayMessage || null,
+        awayStartAt: startAt,
+        awayEndAt: endAt,
+        awayCooldownMin: dto.awayCooldownMin ?? 60,
+      },
+    });
   }
 
   async remove(userId: string, deviceId: string) {

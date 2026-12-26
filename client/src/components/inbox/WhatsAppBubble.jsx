@@ -16,6 +16,7 @@ import {
 import { getMediaUrl } from '../../lib/api.js';
 import DeliveryTicks from '../logs/DeliveryTicks.jsx';
 import WhatsAppAudioPlayer from './WhatsAppAudioPlayer.jsx';
+import WhatsAppText from '../ui/WhatsAppText.jsx';
 import {
   formatWhatsAppBubbleTime,
   getFileExtensionMeta,
@@ -385,7 +386,7 @@ export default function WhatsAppBubble({
             {hasCaption ? (
               <div className="flex flex-wrap items-end justify-end gap-x-2.5 gap-y-1">
                 <div className="text-[14px] leading-[1.42] whitespace-pre-wrap break-words min-w-0 mr-auto">
-                  <HighlightedText text={cleanBody} highlight={searchHighlight} />
+                  <WhatsAppText text={cleanBody} highlight={searchHighlight} />
                 </div>
                 <span className="inline-flex items-center gap-1 text-[10.5px] leading-none text-slate-500 dark:text-white/65 select-none shrink-0 ml-auto pb-[1px]">
                   {m.source === 'auto_reply' && (

@@ -26,6 +26,7 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
   const confirm = useConfirm();
   const [tab, setTab] = useState('list');
   const [campaigns, setCampaigns] = useState([]);
+  const [templates, setTemplates] = useState([]);
   const [deviceId, setDeviceId] = useState('');
   const [name, setName] = useState('');
   const [messageTemplate, setMessageTemplate] = useState('Hello {{name}}, ');
@@ -51,6 +52,9 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
 
   useEffect(() => {
     loadCampaigns();
+    apiRequest('/api/templates')
+      .then((res) => setTemplates(res.templates || []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -238,6 +242,24 @@ export default function Campaigns({ devices, campaignEvent, onChanged, notify })
                     onChange={(e) => setMessageTemplate(e.target.value)}
                     placeholder="Hi {{name}}, your order is ready!"
                   />
+                  {templates.length > 0 && (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const found = templates.find((t) => String(t.id) === e.target.value);
+                        if (found) setMessageTemplate(found.body);
+                        e.target.value = '';
+                      }}
+                      className="mt-2 w-full h-9 px-3 rounded-xl text-xs bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                    >
+                      <option value="">Insert saved template...</option>
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {/* Anti-Ban Timing */}

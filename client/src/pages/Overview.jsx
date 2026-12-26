@@ -86,18 +86,18 @@ export default function Overview({ user, devices, billing, onNavigate, onOpenQr 
 
       {/* Main Analytics + Quota Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* 7-Day Message Analytics Chart */}
+        {/* 10-Day Message Analytics Chart */}
         <Card className="lg:col-span-2 flex flex-col">
           <CardHeader
-            title="7-Day Message Throughput"
-            description="Outbound sent vs failed volume over the past week"
+            title="10-Day Message Throughput"
+            description="Outbound sent vs failed volume over the past 10 days"
           />
           <CardBody className="flex-1 flex flex-col justify-end pt-2">
             {!daily.length ? (
               <EmptyState
                 icon={Send}
                 title="No message volume yet"
-                description="Send your first message or run a bulk campaign to see live 7-day analytics here."
+                description="Send your first message or run a bulk campaign to see live 10-day analytics here."
                 action={
                   <Button size="sm" onClick={() => onNavigate('single')}>
                     Send Test Message

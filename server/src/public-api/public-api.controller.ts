@@ -3,7 +3,10 @@ import {
   Get,
   Post,
   Req,
+  Res,
   Body,
+  Param,
+  ParseIntPipe,
   Query,
   UseGuards,
   UseInterceptors,
@@ -11,6 +14,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard } from '../common/guards/api-key.guard';
@@ -127,6 +131,34 @@ export class PublicApiController {
       return { ...devices[0], devices };
     }
     return { devices };
+  }
+
+  @Get('media/:id')
+  async getMedia(
+    @Req() req: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('download') download: string,
+    @Res() res: Response,
+  ) {
+    const user = req.apiUser;
+    const msg = await this.prisma.message.findFirst({
+      where: { id, userId: user.id },
+      select: { id: true, mediaKey: true, mediaOriginalName: true, mediaType: true },
+    });
+    if (!msg?.mediaKey) {
+      throw new NotFoundException('Media not found');
+    }
+
+    const { buffer, contentType } = await this.storage.getObject(msg.mediaKey);
+    const filename = (msg.mediaOriginalName || `media-${msg.id}`).replace(/["\r\n]/g, '_');
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `${download === '1' ? 'attachment' : 'inline'}; filename="${filename}"`,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(buffer);
   }
 
   @Post('check-number')

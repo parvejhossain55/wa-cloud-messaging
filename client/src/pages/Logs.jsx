@@ -136,9 +136,9 @@ export default function Logs({ devices, messageEvent, onOpenInbox, notify }) {
 
   const kpiFilters = [
     { id: '', label: 'All Messages', count: summary.all, tone: 'text-slate-900 dark:text-white' },
-    { id: 'sent', label: 'Sent ✓', count: summary.sent, tone: 'text-slate-700 dark:text-zinc-200' },
-    { id: 'delivered', label: 'Delivered ✓✓', count: summary.delivered, tone: 'text-emerald-600 dark:text-emerald-400' },
-    { id: 'read', label: 'Read ✓✓', count: summary.read, tone: 'text-sky-600 dark:text-sky-400' },
+    { id: 'sent', label: 'Sent', count: summary.sent, tone: 'text-slate-700 dark:text-zinc-200' },
+    { id: 'delivered', label: 'Delivered', count: summary.delivered, tone: 'text-emerald-600 dark:text-emerald-400' },
+    { id: 'read', label: 'Read', count: summary.read, tone: 'text-sky-600 dark:text-sky-400' },
     { id: 'received', label: 'Inbound', count: summary.received, tone: 'text-violet-600 dark:text-violet-400' },
     { id: 'failed', label: 'Failed', count: summary.failed, tone: 'text-rose-600 dark:text-rose-400' },
   ];

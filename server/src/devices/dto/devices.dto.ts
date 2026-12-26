@@ -1,4 +1,13 @@
-import { IsBoolean, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateDeviceDto {
   @IsOptional()
@@ -18,4 +27,28 @@ export class DisconnectDeviceDto {
   @IsOptional()
   @IsBoolean()
   logout?: boolean;
+}
+
+export class UpdateAwayModeDto {
+  @IsBoolean()
+  awayEnabled: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  awayMessage?: string;
+
+  @IsOptional()
+  @IsString()
+  awayStartAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  awayEndAt?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10080)
+  awayCooldownMin?: number;
 }

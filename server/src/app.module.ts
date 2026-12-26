@@ -12,6 +12,7 @@ import { DevicesModule } from './devices/devices.module';
 import { MessagesModule } from './messages/messages.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { AutomationModule } from './automation/automation.module';
+import { TemplatesModule } from './templates/templates.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { HealthModule } from './health/health.module';
 import { AdminModule } from './admin/admin.module';
@@ -47,6 +48,7 @@ import { AdminModule } from './admin/admin.module';
     MessagesModule,
     CampaignsModule,
     AutomationModule,
+    TemplatesModule,
     PublicApiModule,
     HealthModule,
     AdminModule,
