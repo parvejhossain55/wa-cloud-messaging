@@ -81,8 +81,8 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
             <MessageSquare size={20} strokeWidth={2.2} />
           </div>
           <div>
-            <div className="font-display font-bold text-lg leading-tight">WA Cloud</div>
-            <div className="text-xs text-emerald-400 font-medium">WhatsApp Gateway SaaS</div>
+            <div className="font-display font-bold text-lg leading-tight">WA Plus</div>
+            <div className="text-xs text-emerald-400 font-medium">WhatsApp Messaging Platform</div>
           </div>
         </div>
 
@@ -161,10 +161,10 @@ export default function AuthScreen({ allowSignups = true, onSuccess }) {
             </div>
             <div>
               <div className="font-display font-bold text-lg text-slate-900 dark:text-white leading-tight">
-                WA Cloud
+                WA Plus
               </div>
               <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                WhatsApp Gateway SaaS
+                WhatsApp Messaging Platform
               </div>
             </div>
           </div>

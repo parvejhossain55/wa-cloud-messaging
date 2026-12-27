@@ -146,10 +146,10 @@ export default function AppShell({
           </div>
           <div>
             <div className="font-display font-bold text-sm text-slate-900 dark:text-white leading-tight">
-              WA Cloud
+              WA Plus
             </div>
             <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              Gateway SaaS
+              Whatsapp Messaging Platform
             </div>
           </div>
         </button>

@@ -847,7 +847,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: ['WA Cloud SaaS', 'Chrome', '2.0.0'],
+      browser: ['WA Plus SaaS', 'Chrome', '2.0.0'],
       syncFullHistory: false,
       markOnlineOnConnect: false,
     });

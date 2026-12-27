@@ -30,7 +30,7 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('WA Cloud SaaS API')
+    .setTitle('WA Plus API')
     .setDescription('Multi-tenant WhatsApp Cloud Gateway SaaS powered by NestJS, PostgreSQL, Prisma & BullMQ')
     .setVersion('2.0')
     .addBearerAuth()
@@ -44,7 +44,7 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT || 4000);
   await app.listen(port, '0.0.0.0');
-  logger.log(`WA Cloud SaaS NestJS server running on http://0.0.0.0:${port}`);
+  logger.log(`WA Plus NestJS server running on http://0.0.0.0:${port}`);
   logger.log(`Swagger API docs available at http://0.0.0.0:${port}/api/docs`);
 }
 

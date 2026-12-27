@@ -235,7 +235,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-zinc-950">
         <div className="flex items-center gap-3 text-sm font-medium text-slate-500 dark:text-zinc-400">
           <span className="h-4 w-4 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-          Loading WA Cloud...
+          Loading WA Plus...
         </div>
       </div>
     );

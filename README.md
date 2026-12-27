@@ -1,4 +1,4 @@
-# WA Cloud SaaS
+# WA Plus
 
 Stateless, Dockerized multi-tenant WhatsApp Cloud Gateway SaaS built with **NestJS**, **PostgreSQL + Prisma**, **Redis + BullMQ**, **MinIO / S3-Compatible Object Storage**, **Baileys v7**, and **React + Vite (Nginx)**.
 
