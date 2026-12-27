@@ -17,6 +17,7 @@ import {
   CreateDeviceDto,
   DisconnectDeviceDto,
   UpdateAwayModeDto,
+  UpdateCallReplyDto,
   UpdateDeviceDto,
 } from './dto/devices.dto';
 
@@ -75,6 +76,16 @@ export class DevicesController {
     @Body() dto: UpdateAwayModeDto,
   ) {
     const device = await this.devicesService.updateAwayMode(user.id, id, dto);
+    return { device };
+  }
+
+  @Put(':id/call-reply')
+  async updateCallReply(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateCallReplyDto,
+  ) {
+    const device = await this.devicesService.updateCallReply(user.id, id, dto);
     return { device };
   }
 

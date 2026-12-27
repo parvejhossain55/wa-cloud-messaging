@@ -9,6 +9,7 @@ import { WhatsappService } from '../whatsapp/whatsapp.service';
 import {
   CreateDeviceDto,
   UpdateAwayModeDto,
+  UpdateCallReplyDto,
   UpdateDeviceDto,
 } from './dto/devices.dto';
 
@@ -124,6 +125,43 @@ export class DevicesService {
         awayStartAt: startAt,
         awayEndAt: endAt,
         awayCooldownMin: dto.awayCooldownMin ?? 60,
+      },
+    });
+  }
+
+  async updateCallReply(userId: string, deviceId: string, dto: UpdateCallReplyDto) {
+    await this.findOwnedOrThrow(userId, deviceId);
+
+    const callReplyMessage = String(dto.callReplyMessage || '').trim();
+    if (dto.callReplyEnabled && !callReplyMessage) {
+      throw new BadRequestException(
+        'Call reply message is required when Call Reject Auto-Reply is enabled',
+      );
+    }
+
+    const startAt = dto.callReplyStartAt ? new Date(dto.callReplyStartAt) : null;
+    const endAt = dto.callReplyEndAt ? new Date(dto.callReplyEndAt) : null;
+
+    if (startAt && Number.isNaN(startAt.getTime())) {
+      throw new BadRequestException('Invalid call reply start date/time');
+    }
+    if (endAt && Number.isNaN(endAt.getTime())) {
+      throw new BadRequestException('Invalid call reply end date/time');
+    }
+    if (startAt && endAt && endAt <= startAt) {
+      throw new BadRequestException('End time must be after start time');
+    }
+
+    return this.prisma.device.update({
+      where: { id: deviceId },
+      data: {
+        callReplyEnabled: Boolean(dto.callReplyEnabled),
+        callAutoReject: Boolean(dto.callAutoReject),
+        callReplyOnMissed: Boolean(dto.callReplyOnMissed),
+        callReplyMessage: callReplyMessage || null,
+        callReplyStartAt: startAt,
+        callReplyEndAt: endAt,
+        callReplyCooldownMin: dto.callReplyCooldownMin ?? 15,
       },
     });
   }

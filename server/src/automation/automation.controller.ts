@@ -6,7 +6,6 @@ import {
   Delete,
   Param,
   Body,
-  Query,
   ParseIntPipe,
   UseGuards,
 } from '@nestjs/common';
@@ -48,11 +47,5 @@ export class AutomationController {
   @Delete('auto-replies/:id')
   deleteAutoReply(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.automationService.deleteAutoReply(user.id, id);
-  }
-
-  @Get('webhook-logs')
-  async listWebhookLogs(@CurrentUser() user: AuthUser, @Query('limit') limit?: string) {
-    const logs = await this.automationService.listWebhookLogs(user.id, limit);
-    return { logs };
   }
 }

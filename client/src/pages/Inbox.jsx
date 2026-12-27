@@ -421,7 +421,7 @@ export default function Inbox({ devices, initialTarget, messageEvent, notify }) 
               <MessagesSquare size={28} strokeWidth={1.8} />
             </div>
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-              WA Cloud Live Inbox
+              WA Plus Live Inbox
             </h2>
             <p className="mt-2 max-w-sm text-xs leading-relaxed text-slate-500 dark:text-zinc-400">
               Select a conversation on the left or start a new chat to exchange real-time

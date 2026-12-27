@@ -52,3 +52,35 @@ export class UpdateAwayModeDto {
   @Max(10080)
   awayCooldownMin?: number;
 }
+
+export class UpdateCallReplyDto {
+  @IsBoolean()
+  callReplyEnabled: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  callAutoReject?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  callReplyOnMissed?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  callReplyMessage?: string;
+
+  @IsOptional()
+  @IsString()
+  callReplyStartAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  callReplyEndAt?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10080)
+  callReplyCooldownMin?: number;
+}

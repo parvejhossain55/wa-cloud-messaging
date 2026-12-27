@@ -1,21 +1,13 @@
 import React, { useState } from 'react';
 import { CalendarClock, Smartphone, Save, Info } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
-import { formatPhone } from '../lib/format.js';
+import { formatPhone, toDatetimeLocal } from '../lib/format.js';
 import { Card } from './ui/Card.jsx';
 import Button from './ui/Button.jsx';
 import Badge from './ui/Badge.jsx';
 import Switch from './ui/Switch.jsx';
 import EmptyState from './ui/EmptyState.jsx';
 import WhatsAppText from './ui/WhatsAppText.jsx';
-
-function toDatetimeLocal(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 function DeviceAwayCard({ device, templates, onSaved, notify }) {
   const [awayEnabled, setAwayEnabled] = useState(Boolean(device.awayEnabled));

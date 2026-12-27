@@ -70,7 +70,7 @@ const PAGE_META = {
   single: 'Quick Send',
   campaigns: 'Bulk Campaigns',
   templates: 'Message Templates',
-  automation: 'Auto-Reply & Webhooks',
+  automation: 'Bots & Auto-Reply',
   logs: 'Message Logs',
   api: 'API Docs',
   billing: 'Plan & Billing',

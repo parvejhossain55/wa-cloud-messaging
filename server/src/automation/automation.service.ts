@@ -75,19 +75,4 @@ export class AutomationService {
     await this.prisma.autoReply.delete({ where: { id } });
     return { ok: true };
   }
-
-  async listWebhookLogs(userId: string, limitParam?: string) {
-    const limit = Math.min(100, Math.max(1, parseInt(limitParam || '50', 10) || 50));
-    const rows = await this.prisma.webhookLog.findMany({
-      where: { userId },
-      include: { device: { select: { name: true } } },
-      orderBy: { id: 'desc' },
-      take: limit,
-    });
-
-    return rows.map(({ device, ...l }) => ({
-      ...l,
-      deviceName: device?.name || null,
-    }));
-  }
 }

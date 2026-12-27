@@ -4,13 +4,11 @@ import {
   Pencil,
   Trash2,
   Bot,
-  Webhook,
   RefreshCw,
   Search,
   ArrowRight,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
-import { formatRelativeTime } from '../lib/format.js';
 import { useConfirm } from '../context/ConfirmContext.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
@@ -20,13 +18,13 @@ import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import WhatsAppText from '../components/ui/WhatsAppText.jsx';
 import AwayModePanel from '../components/AwayModePanel.jsx';
+import CallReplyPanel from '../components/CallReplyPanel.jsx';
 
 export default function Automation({ devices, onChanged, notify }) {
   const confirm = useConfirm();
   const [tab, setTab] = useState('rules');
   const [rules, setRules] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [webhookLogs, setWebhookLogs] = useState([]);
   const [search, setSearch] = useState('');
   const [deviceFilter, setDeviceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -42,13 +40,11 @@ export default function Automation({ devices, onChanged, notify }) {
 
   async function loadAll() {
     try {
-      const [r, w, t] = await Promise.all([
+      const [r, t] = await Promise.all([
         apiRequest('/api/auto-replies'),
-        apiRequest('/api/webhook-logs?limit=40'),
         apiRequest('/api/templates').catch(() => ({ templates: [] })),
       ]);
       setRules(r.rules || []);
-      setWebhookLogs(w.logs || []);
       setTemplates(t.templates || []);
     } catch (err) {
       notify(err.message, 'error');
@@ -212,12 +208,12 @@ export default function Automation({ devices, onChanged, notify }) {
             Bots
           </h2>
           <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
-            Manage automated keyword replies ({activeCount} active) and monitor webhook deliveries.
+            Manage keyword replies ({activeCount} active), away mode, and call auto-replies.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => setTab('rules')}
@@ -242,14 +238,14 @@ export default function Automation({ devices, onChanged, notify }) {
             </button>
             <button
               type="button"
-              onClick={() => setTab('webhooks')}
+              onClick={() => setTab('calls')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                tab === 'webhooks'
+                tab === 'calls'
                   ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-zinc-400'
               }`}
             >
-              Webhook Logs ({webhookLogs.length})
+              Call Reply
             </button>
           </div>
 
@@ -258,7 +254,14 @@ export default function Automation({ devices, onChanged, notify }) {
               <Plus size={14} /> New Rule
             </Button>
           ) : (
-            <Button variant="secondary" size="sm" onClick={loadAll}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                loadAll();
+                onChanged?.();
+              }}
+            >
               <RefreshCw size={14} /> Refresh
             </Button>
           )}
@@ -413,56 +416,13 @@ export default function Automation({ devices, onChanged, notify }) {
           onSaved={onChanged}
           notify={notify}
         />
-      ) : !webhookLogs.length ? (
-        <Card>
-          <EmptyState
-            icon={Webhook}
-            title="No webhook deliveries yet"
-            description="Configure your Account Webhook URL under REST API to forward incoming WhatsApp messages."
-          />
-        </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-zinc-800 bg-slate-50/80 dark:bg-zinc-950/50 text-[11px] uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-4">Time</th>
-                  <th className="py-3 px-4">Device</th>
-                  <th className="py-3 px-4">Endpoint</th>
-                  <th className="py-3 px-4">Attempt</th>
-                  <th className="py-3 px-4">HTTP</th>
-                  <th className="py-3 px-4">Error</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/70">
-                {webhookLogs.map((l) => {
-                  const ok = l.responseStatus >= 200 && l.responseStatus < 300;
-                  return (
-                    <tr key={l.id} className="hover:bg-slate-50/70 dark:hover:bg-zinc-800/30">
-                      <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                        {formatRelativeTime(l.createdAt)}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-zinc-100">
-                        {l.deviceName || l.deviceId}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-zinc-300 max-w-xs truncate">
-                        {l.url}
-                      </td>
-                      <td className="py-3 px-4 tabular-nums">#{l.attempt || 1}</td>
-                      <td className="py-3 px-4">
-                        <Badge tone={ok ? 'green' : 'red'} label={l.responseStatus || 'ERR'} />
-                      </td>
-                      <td className="py-3 px-4 text-rose-600 dark:text-rose-400">
-                        {l.errorMessage || '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <CallReplyPanel
+          devices={devices}
+          templates={templates}
+          onSaved={onChanged}
+          notify={notify}
+        />
       )}
 
       {/* Create / Edit Rule Modal */}

@@ -316,7 +316,14 @@ export default function App() {
         )}
         {page === 'templates' && <Templates notify={notify} />}
         {page === 'automation' && (
-          <Automation devices={devices} onChanged={refreshBilling} notify={notify} />
+          <Automation
+            devices={devices}
+            onChanged={() => {
+              loadDevices();
+              refreshBilling();
+            }}
+            notify={notify}
+          />
         )}
         {page === 'logs' && (
           <Logs

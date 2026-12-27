@@ -10,7 +10,7 @@ import { Queue } from 'bullmq';
 import * as path from 'node:path';
 import pino from 'pino';
 import * as QRCode from 'qrcode';
-import type { WASocket } from '@whiskeysockets/baileys';
+import type { WACallEvent, WASocket } from '@whiskeysockets/baileys';
 import { DeviceStatus, MediaType, MessageSource } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsService } from '../events/events.service';
@@ -67,6 +67,23 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     string,
     { jid: string; exists: boolean; expiresAt: number }
   >();
+  private readonly callStanzaMeta = new Map<
+    string,
+    { tag: string; reason: string; updatedAt: number }
+  >();
+  private readonly incomingCallOffers = new Map<
+    string,
+    {
+      from: string;
+      chatId: string;
+      callerPn?: string;
+      isGroup: boolean;
+      receivedAt: number;
+    }
+  >();
+  private readonly acceptedCalls = new Map<string, number>();
+  private readonly repliedCalls = new Map<string, number>();
+  private readonly callReplyCooldown = new Map<string, number>();
   private baileysPromise: Promise<BaileysModule> | null = null;
 
   constructor(
@@ -737,6 +754,301 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     }
   }
 
+  private pruneCallTrackingState() {
+    const now = Date.now();
+    const shortTtl = 10 * 60 * 1000; // 10 minutes
+    const cooldownTtl = 24 * 60 * 60 * 1000; // 24 hours
+
+    for (const [k, v] of this.callStanzaMeta.entries()) {
+      if (now - v.updatedAt > shortTtl) this.callStanzaMeta.delete(k);
+    }
+    for (const [k, v] of this.incomingCallOffers.entries()) {
+      if (now - v.receivedAt > shortTtl) this.incomingCallOffers.delete(k);
+    }
+    for (const [k, ts] of this.acceptedCalls.entries()) {
+      if (now - ts > shortTtl) this.acceptedCalls.delete(k);
+    }
+    for (const [k, ts] of this.repliedCalls.entries()) {
+      if (now - ts > shortTtl) this.repliedCalls.delete(k);
+    }
+    for (const [k, ts] of this.callReplyCooldown.entries()) {
+      if (now - ts > cooldownTtl) this.callReplyCooldown.delete(k);
+    }
+  }
+
+  private async resolveCallRecipient(
+    sock: WASocket | null,
+    call: { from?: string; chatId?: string; callerPn?: string },
+  ): Promise<string | null> {
+    const candidates = [call.callerPn, call.from, call.chatId].filter(
+      (v): v is string => typeof v === 'string' && v.trim().length > 0,
+    );
+
+    // 1. Prefer explicit phone number / @s.whatsapp.net JID
+    for (const raw of candidates) {
+      if (raw.endsWith('@s.whatsapp.net') || /^\+?\d{7,15}$/.test(raw.trim())) {
+        const digits = raw.split('@')[0].split(':')[0].replace(/\D/g, '');
+        if (digits.length >= 7 && digits.length <= 15) {
+          const lidSource = candidates.find((c) => c.endsWith('@lid'));
+          if (lidSource) this.rememberLidMapping(lidSource, digits);
+          return digits;
+        }
+      }
+    }
+
+    // 2. Resolve @lid via memory cache or Baileys LID mapping store
+    const lidJid = candidates.find((c) => c.endsWith('@lid'));
+    if (lidJid) {
+      const lidDigits = lidJid.split('@')[0].split(':')[0];
+      const cachedPn = this.lidToPhone.get(lidDigits);
+      if (cachedPn) return cachedPn;
+
+      try {
+        const lidMapping = (sock as any)?.signalRepository?.lidMapping;
+        if (lidMapping && typeof lidMapping.getPNForLID === 'function') {
+          const pnJid = await lidMapping.getPNForLID(lidJid);
+          if (typeof pnJid === 'string' && pnJid.trim()) {
+            const digits = pnJid.split('@')[0].split(':')[0].replace(/\D/g, '');
+            if (digits.length >= 7 && digits.length <= 15) {
+              this.lidToPhone.set(lidDigits, digits);
+              return digits;
+            }
+          }
+        }
+      } catch {
+        // Fallback to direct @lid routing below
+      }
+
+      if (lidDigits) return `${lidDigits}@lid`;
+    }
+
+    return null;
+  }
+
+  private isWithinScheduleWindow(
+    now: Date,
+    startAt?: Date | null,
+    endAt?: Date | null,
+  ): boolean {
+    const afterStart = !startAt || now >= startAt;
+    const beforeEnd = !endAt || now <= endAt;
+    return afterStart && beforeEnd;
+  }
+
+  private async trySendCallAutoReply(params: {
+    userId: string;
+    deviceId: string;
+    callId: string;
+    caller: string;
+    message: string;
+    cooldownMin: number;
+    reasonLabel: string;
+  }) {
+    const { userId, deviceId, callId, caller, message, cooldownMin, reasonLabel } =
+      params;
+    const callKey = `${deviceId}:${callId}`;
+    if (this.repliedCalls.has(callKey)) return;
+
+    const now = Date.now();
+    const cooldownKey = `${deviceId}:${caller}`;
+    if (cooldownMin > 0) {
+      const lastSent = this.callReplyCooldown.get(cooldownKey);
+      if (lastSent && now - lastSent < cooldownMin * 60 * 1000) {
+        this.logger.log(
+          `[call-reply] Skipping ${caller} on device ${deviceId} (within ${cooldownMin}m cooldown)`,
+        );
+        this.repliedCalls.set(callKey, now);
+        return;
+      }
+    }
+
+    // Reserve immediately to prevent duplicate sends when reject + terminate arrive back-to-back
+    this.repliedCalls.set(callKey, now);
+    this.callReplyCooldown.set(cooldownKey, now);
+
+    try {
+      await this.sendMessage({
+        userId,
+        deviceId,
+        recipient: caller,
+        text: message,
+        source: 'auto_reply',
+      });
+      this.logger.log(
+        `[call-reply] Sent auto-reply to ${caller} on device ${deviceId} (${reasonLabel})`,
+      );
+    } catch (err) {
+      // Allow retry if send failed before delivery
+      this.repliedCalls.delete(callKey);
+      this.callReplyCooldown.delete(cooldownKey);
+      this.logger.warn(
+        `[call-reply] Failed on device ${deviceId} for ${caller}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  private async handleIncomingCallEvent(
+    userId: string,
+    deviceId: string,
+    call: WACallEvent,
+  ) {
+    if (!call?.id || call.offline || call.isGroup) return;
+    this.pruneCallTrackingState();
+
+    const callKey = `${deviceId}:${call.id}`;
+    const stanzaMeta = this.callStanzaMeta.get(callKey);
+    const stanzaReason = stanzaMeta?.reason || '';
+    const entry = this.runtime.get(deviceId);
+    const sock = entry?.sock || null;
+
+    // Track accepted calls so we never send a reject/missed auto-reply after answering
+    if (
+      call.status === 'accept' ||
+      call.status === 'preaccept' ||
+      stanzaReason.includes('accept')
+    ) {
+      this.acceptedCalls.set(callKey, Date.now());
+      this.incomingCallOffers.delete(callKey);
+      return;
+    }
+
+    // Record incoming call offers & optionally auto-reject
+    if (call.status === 'offer') {
+      this.incomingCallOffers.set(callKey, {
+        from: call.from,
+        chatId: call.chatId,
+        callerPn: call.callerPn,
+        isGroup: Boolean(call.isGroup),
+        receivedAt: Date.now(),
+      });
+
+      const device = await this.prisma.device.findUnique({
+        where: { id: deviceId },
+        select: {
+          callReplyEnabled: true,
+          callAutoReject: true,
+          callReplyMessage: true,
+          callReplyStartAt: true,
+          callReplyEndAt: true,
+          callReplyCooldownMin: true,
+        },
+      });
+
+      if (
+        !device?.callReplyEnabled ||
+        !device.callAutoReject ||
+        !device.callReplyMessage?.trim()
+      ) {
+        return;
+      }
+
+      if (
+        !this.isWithinScheduleWindow(
+          new Date(),
+          device.callReplyStartAt,
+          device.callReplyEndAt,
+        )
+      ) {
+        return;
+      }
+
+      const caller = await this.resolveCallRecipient(sock, call);
+      if (!caller || (entry?.phone && caller === entry.phone)) return;
+
+      if (sock && typeof sock.rejectCall === 'function') {
+        try {
+          await sock.rejectCall(call.id, call.from);
+        } catch (err) {
+          this.logger.warn(
+            `[call-reply] Auto-reject failed for call ${call.id} on device ${deviceId}: ${(err as Error).message}`,
+          );
+        }
+      }
+
+      await this.trySendCallAutoReply({
+        userId,
+        deviceId,
+        callId: call.id,
+        caller,
+        message: device.callReplyMessage,
+        cooldownMin: device.callReplyCooldownMin ?? 15,
+        reasonLabel: 'auto-rejected',
+      });
+      return;
+    }
+
+    // Handle manual reject, terminate (rejected_elsewhere / busy / declined), or missed timeout
+    if (
+      call.status !== 'reject' &&
+      call.status !== 'terminate' &&
+      call.status !== 'timeout'
+    ) {
+      return;
+    }
+
+    if (this.acceptedCalls.has(callKey) || this.repliedCalls.has(callKey)) {
+      return;
+    }
+
+    const offer = this.incomingCallOffers.get(callKey);
+    this.incomingCallOffers.delete(callKey);
+
+    // For terminate/timeout, only react if we observed the incoming call offer
+    if (call.status !== 'reject' && !offer) {
+      return;
+    }
+
+    const device = await this.prisma.device.findUnique({
+      where: { id: deviceId },
+      select: {
+        callReplyEnabled: true,
+        callReplyOnMissed: true,
+        callReplyMessage: true,
+        callReplyStartAt: true,
+        callReplyEndAt: true,
+        callReplyCooldownMin: true,
+      },
+    });
+
+    if (!device?.callReplyEnabled || !device.callReplyMessage?.trim()) {
+      return;
+    }
+
+    const isMissed = call.status === 'timeout';
+    if (isMissed && !device.callReplyOnMissed) {
+      return;
+    }
+
+    if (
+      !this.isWithinScheduleWindow(
+        new Date(),
+        device.callReplyStartAt,
+        device.callReplyEndAt,
+      )
+    ) {
+      return;
+    }
+
+    const caller = await this.resolveCallRecipient(sock, {
+      callerPn: call.callerPn || offer?.callerPn,
+      from: call.from || offer?.from,
+      chatId: call.chatId || offer?.chatId,
+    });
+    if (!caller || (entry?.phone && caller === entry.phone)) return;
+
+    await this.trySendCallAutoReply({
+      userId,
+      deviceId,
+      callId: call.id,
+      caller,
+      message: device.callReplyMessage,
+      cooldownMin: device.callReplyCooldownMin ?? 15,
+      reasonLabel: isMissed
+        ? 'missed'
+        : stanzaReason || call.status,
+    });
+  }
+
   private async handleMessageReceiptUpdate(
     userId: string,
     deviceId: string,
@@ -853,6 +1165,33 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     });
 
     entry.sock = sock;
+
+    if (typeof (sock as any).setCallStanzaHandler === 'function') {
+      (sock as any).setCallStanzaHandler((node: any) => {
+        try {
+          const children = Array.isArray(node?.content) ? node.content : [];
+          const infoChild = children[0];
+          const callId = infoChild?.attrs?.['call-id'];
+          const tag = String(infoChild?.tag || '').toLowerCase();
+          const reason = String(infoChild?.attrs?.reason || '').toLowerCase();
+          if (callId && tag) {
+            const callKey = `${deviceId}:${callId}`;
+            this.callStanzaMeta.set(callKey, {
+              tag,
+              reason,
+              updatedAt: Date.now(),
+            });
+            if (tag === 'accept' || tag === 'preaccept' || reason.includes('accept')) {
+              this.acceptedCalls.set(callKey, Date.now());
+            }
+          }
+        } catch {
+          // ignore stanza inspection errors; Baileys still handles normally
+        }
+        return { ack: 'baileys' };
+      });
+    }
+
     sock.ev.on('creds.update', () => {
       saveCreds().catch((err) => {
         this.logger.error(`[creds.update] Failed for device ${deviceId}: ${err.message}`);
@@ -984,6 +1323,15 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     (sock.ev as any).on('lid-mapping.update', (mapping: any) => {
       if (mapping?.lid && mapping?.pn) {
         this.rememberLidMapping(mapping.lid, mapping.pn);
+      }
+    });
+
+    sock.ev.on('call', (calls: WACallEvent[]) => {
+      if (!Array.isArray(calls)) return;
+      for (const call of calls) {
+        this.handleIncomingCallEvent(userId, deviceId, call).catch((err) => {
+          this.logger.error(`[call] Error on device ${deviceId}: ${err.message}`);
+        });
       }
     });
   }
