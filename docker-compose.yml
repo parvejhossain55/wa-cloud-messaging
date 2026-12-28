@@ -88,6 +88,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@wacloud.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
       ADMIN_NAME: ${ADMIN_NAME:-Platform Admin}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     ports:
       - "${SERVER_PORT:-4000}:4000"
 

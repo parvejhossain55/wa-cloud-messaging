@@ -16,6 +16,7 @@ import { DevicesService } from './devices.service';
 import {
   CreateDeviceDto,
   DisconnectDeviceDto,
+  UpdateAiVoiceDto,
   UpdateAwayModeDto,
   UpdateCallReplyDto,
   UpdateDeviceDto,
@@ -86,6 +87,16 @@ export class DevicesController {
     @Body() dto: UpdateCallReplyDto,
   ) {
     const device = await this.devicesService.updateCallReply(user.id, id, dto);
+    return { device };
+  }
+
+  @Put(':id/ai-voice')
+  async updateAiVoice(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateAiVoiceDto,
+  ) {
+    const device = await this.devicesService.updateAiVoice(user.id, id, dto);
     return { device };
   }
 

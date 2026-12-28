@@ -8,6 +8,7 @@ import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import {
   CreateDeviceDto,
+  UpdateAiVoiceDto,
   UpdateAwayModeDto,
   UpdateCallReplyDto,
   UpdateDeviceDto,
@@ -162,6 +163,33 @@ export class DevicesService {
         callReplyStartAt: startAt,
         callReplyEndAt: endAt,
         callReplyCooldownMin: dto.callReplyCooldownMin ?? 15,
+      },
+    });
+  }
+
+  async updateAiVoice(userId: string, deviceId: string, dto: UpdateAiVoiceDto) {
+    await this.findOwnedOrThrow(userId, deviceId);
+
+    const aiCallVoice = String(dto.aiCallVoice || 'Kore').trim() || 'Kore';
+    const aiCallGreeting = String(dto.aiCallGreeting || '').trim();
+    const aiCallPrompt = String(dto.aiCallPrompt || '').trim();
+    const aiCallModel =
+      String(dto.aiCallModel || 'gemini-live-1').trim() || 'gemini-live-1';
+    const rawDelay = dto.aiCallAnswerDelaySec;
+    const aiCallAnswerDelaySec =
+      typeof rawDelay === 'number' && Number.isFinite(rawDelay)
+        ? Math.max(0, Math.min(30, Math.round(rawDelay)))
+        : 4;
+
+    return this.prisma.device.update({
+      where: { id: deviceId },
+      data: {
+        aiCallEnabled: Boolean(dto.aiCallEnabled),
+        aiCallVoice,
+        aiCallGreeting: aiCallGreeting || null,
+        aiCallPrompt: aiCallPrompt || null,
+        aiCallModel,
+        aiCallAnswerDelaySec,
       },
     });
   }

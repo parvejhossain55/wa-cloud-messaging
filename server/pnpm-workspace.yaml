@@ -3,6 +3,7 @@ allowBuilds:
   '@prisma/engines': true
   '@scarf/scarf': true
   '@whiskeysockets/baileys': true
+  baileys: false
   esbuild: true
   msgpackr-extract: true
   prisma: true

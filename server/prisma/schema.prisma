@@ -151,6 +151,12 @@ model Device {
   callReplyStartAt     DateTime?    @map("call_reply_start_at")
   callReplyEndAt       DateTime?    @map("call_reply_end_at")
   callReplyCooldownMin Int          @default(15) @map("call_reply_cooldown_min")
+  aiCallEnabled        Boolean      @default(false) @map("ai_call_enabled")
+  aiCallVoice          String       @default("Kore") @map("ai_call_voice")
+  aiCallGreeting       String?      @map("ai_call_greeting")
+  aiCallPrompt         String?      @map("ai_call_prompt")
+  aiCallModel          String       @default("gemini-live-1") @map("ai_call_model")
+  aiCallAnswerDelaySec Int          @default(4) @map("ai_call_answer_delay_sec")
   createdAt            DateTime     @default(now()) @map("created_at")
   updatedAt            DateTime     @updatedAt @map("updated_at")
 

@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service';
 import { PlansService } from '../plans/plans.service';
 import { StorageService } from '../storage/storage.service';
 import { PostgresAuthStateService } from './postgres-auth-state.service';
+import { AiVoiceCallService } from './ai-voice-call.service';
 import { WEBHOOK_QUEUE, WebhookDeliveryJobData } from '../queues/queues.constants';
 import {
   matchesAutoReply,
@@ -92,6 +93,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly plansService: PlansService,
     private readonly storage: StorageService,
     private readonly authStateService: PostgresAuthStateService,
+    private readonly aiVoiceCall: AiVoiceCallService,
     @InjectQueue(WEBHOOK_QUEUE)
     private readonly webhookQueue: Queue<WebhookDeliveryJobData>,
   ) {}
@@ -112,6 +114,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
   async onModuleDestroy() {
     for (const [deviceId, entry] of this.runtime.entries()) {
       entry.manualStop = true;
+      this.aiVoiceCall.detachDevice(deviceId);
       if (entry.reconnectTimer) {
         clearTimeout(entry.reconnectTimer);
       }
@@ -925,6 +928,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       const device = await this.prisma.device.findUnique({
         where: { id: deviceId },
         select: {
+          aiCallEnabled: true,
           callReplyEnabled: true,
           callAutoReject: true,
           callReplyMessage: true,
@@ -933,6 +937,11 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
           callReplyCooldownMin: true,
         },
       });
+
+      // If AI Voice Agent is enabled on this device, let AiVoiceCallService auto-answer the call
+      if (device?.aiCallEnabled) {
+        return;
+      }
 
       if (
         !device?.callReplyEnabled ||
@@ -1166,31 +1175,29 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
 
     entry.sock = sock;
 
-    if (typeof (sock as any).setCallStanzaHandler === 'function') {
-      (sock as any).setCallStanzaHandler((node: any) => {
-        try {
-          const children = Array.isArray(node?.content) ? node.content : [];
-          const infoChild = children[0];
-          const callId = infoChild?.attrs?.['call-id'];
-          const tag = String(infoChild?.tag || '').toLowerCase();
-          const reason = String(infoChild?.attrs?.reason || '').toLowerCase();
-          if (callId && tag) {
-            const callKey = `${deviceId}:${callId}`;
-            this.callStanzaMeta.set(callKey, {
-              tag,
-              reason,
-              updatedAt: Date.now(),
-            });
-            if (tag === 'accept' || tag === 'preaccept' || reason.includes('accept')) {
-              this.acceptedCalls.set(callKey, Date.now());
-            }
+    // Passively inspect call stanzas so baileys-voip can exclusively own setCallStanzaHandler
+    sock.ws.on('CB:call', (node: any) => {
+      try {
+        const children = Array.isArray(node?.content) ? node.content : [];
+        const infoChild = children[0];
+        const callId = infoChild?.attrs?.['call-id'];
+        const tag = String(infoChild?.tag || '').toLowerCase();
+        const reason = String(infoChild?.attrs?.reason || '').toLowerCase();
+        if (callId && tag) {
+          const callKey = `${deviceId}:${callId}`;
+          this.callStanzaMeta.set(callKey, {
+            tag,
+            reason,
+            updatedAt: Date.now(),
+          });
+          if (tag === 'accept' || tag === 'preaccept' || reason.includes('accept')) {
+            this.acceptedCalls.set(callKey, Date.now());
           }
-        } catch {
-          // ignore stanza inspection errors; Baileys still handles normally
         }
-        return { ack: 'baileys' };
-      });
-    }
+      } catch {
+        // ignore passive stanza inspection errors
+      }
+    });
 
     sock.ev.on('creds.update', () => {
       saveCreds().catch((err) => {
@@ -1247,9 +1254,11 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         }
 
         await this.updateDeviceState(userId, deviceId, 'connected', phone, autoName);
+        await this.aiVoiceCall.attachToSocket(userId, deviceId, sock);
       }
 
       if (connection === 'close') {
+        this.aiVoiceCall.detachDevice(deviceId);
         if (entry.manualStop) return;
         const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
@@ -1337,6 +1346,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   async disconnectDevice(deviceId: string, userId: string, logout = false): Promise<void> {
+    this.aiVoiceCall.detachDevice(deviceId);
     const entry = this.runtime.get(deviceId);
     if (entry) {
       entry.manualStop = true;

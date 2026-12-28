@@ -84,3 +84,34 @@ export class UpdateCallReplyDto {
   @Max(10080)
   callReplyCooldownMin?: number;
 }
+
+export class UpdateAiVoiceDto {
+  @IsBoolean()
+  aiCallEnabled: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  aiCallVoice?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  aiCallGreeting?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6000)
+  aiCallPrompt?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  aiCallModel?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  aiCallAnswerDelaySec?: number;
+}

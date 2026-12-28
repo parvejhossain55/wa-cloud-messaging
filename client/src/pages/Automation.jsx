@@ -19,6 +19,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import WhatsAppText from '../components/ui/WhatsAppText.jsx';
 import AwayModePanel from '../components/AwayModePanel.jsx';
 import CallReplyPanel from '../components/CallReplyPanel.jsx';
+import AiVoiceAgentPanel from '../components/AiVoiceAgentPanel.jsx';
 
 export default function Automation({ devices, onChanged, notify }) {
   const confirm = useConfirm();
@@ -247,6 +248,17 @@ export default function Automation({ devices, onChanged, notify }) {
             >
               Call Reply
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('ai-voice')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                tab === 'ai-voice'
+                  ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-zinc-400'
+              }`}
+            >
+              AI Voice Agent
+            </button>
           </div>
 
           {tab === 'rules' ? (
@@ -416,10 +428,16 @@ export default function Automation({ devices, onChanged, notify }) {
           onSaved={onChanged}
           notify={notify}
         />
-      ) : (
+      ) : tab === 'calls' ? (
         <CallReplyPanel
           devices={devices}
           templates={templates}
+          onSaved={onChanged}
+          notify={notify}
+        />
+      ) : (
+        <AiVoiceAgentPanel
+          devices={devices}
           onSaved={onChanged}
           notify={notify}
         />
