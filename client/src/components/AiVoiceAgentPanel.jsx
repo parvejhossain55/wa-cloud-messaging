@@ -7,6 +7,8 @@ import {
   Volume2,
   Clock,
   Info,
+  BookOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { formatPhone } from '../lib/format.js';
@@ -333,6 +335,98 @@ function DeviceAiVoiceCard({ device, onSaved, notify }) {
   );
 }
 
+function WebsiteKnowledgeCard({ notify }) {
+  const [kb, setKb] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+
+  async function loadKb() {
+    try {
+      const data = await apiRequest('/api/devices/ai-voice/knowledge');
+      setKb(data.knowledge || null);
+    } catch {
+      // ignore initial load error
+    }
+  }
+
+  useEffect(() => {
+    loadKb();
+  }, []);
+
+  async function handleSync() {
+    setSyncing(true);
+    try {
+      const data = await apiRequest('/api/devices/ai-voice/knowledge/sync', {
+        method: 'POST',
+      });
+      setKb(data.knowledge || null);
+      notify(
+        `Synced ${data.knowledge?.projectCount || 0} projects & FAQs from dpremiumhomes.com.`,
+        'success',
+      );
+    } catch (err) {
+      notify(err.message || 'Website sync failed', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const communities = Object.entries(kb?.communities || {});
+
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <BookOpen size={19} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Website Knowledge Base
+              </h3>
+              <Badge
+                tone={kb?.loaded ? 'green' : 'amber'}
+                label={kb?.loaded ? 'Active · dpremiumhomes.com' : 'Not Synced'}
+                dot={Boolean(kb?.loaded)}
+              />
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+              {kb?.loaded
+                ? `${kb.projectCount} projects (${kb.onSaleCount} On Sale · ${kb.soldOutCount} Sold Out) · ${kb.officeCount} Dhaka offices · ${kb.faqCount} FAQs · auto-loaded into every AI voice call.`
+                : 'Sync dpremiumhomes.com so the AI agent knows all live projects, sizes, price ranges, offices, and FAQs.'}
+            </p>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={syncing}
+          onClick={handleSync}
+          className="w-full sm:w-auto shrink-0"
+        >
+          <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
+          {syncing ? 'Syncing...' : 'Sync Website'}
+        </Button>
+      </div>
+
+      {communities.length > 0 && (
+        <div className="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-zinc-800/80 flex flex-wrap items-center gap-1.5">
+          {communities.map(([name, count]) => (
+            <span
+              key={name}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-300"
+            >
+              {name} <span className="text-emerald-600 dark:text-emerald-400 font-semibold">({count})</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function AiVoiceAgentPanel({ devices, onSaved, notify }) {
   useEffect(() => {
     onSaved?.();
@@ -340,13 +434,16 @@ export default function AiVoiceAgentPanel({ devices, onSaved, notify }) {
 
   if (!devices || devices.length === 0) {
     return (
-      <Card>
-        <EmptyState
-          icon={Smartphone}
-          title="No connected devices yet"
-          description="Connect a WhatsApp number via QR code first to enable the AI Voice Agent."
-        />
-      </Card>
+      <div className="space-y-4">
+        <WebsiteKnowledgeCard notify={notify} />
+        <Card>
+          <EmptyState
+            icon={Smartphone}
+            title="No connected devices yet"
+            description="Connect a WhatsApp number via QR code first to enable the AI Voice Agent."
+          />
+        </Card>
+      </div>
     );
   }
 
@@ -358,6 +455,7 @@ export default function AiVoiceAgentPanel({ devices, onSaved, notify }) {
 
   return (
     <div className="space-y-4">
+      <WebsiteKnowledgeCard notify={notify} />
       {sortedDevices.map((device) => (
         <DeviceAiVoiceCard
           key={device.id}

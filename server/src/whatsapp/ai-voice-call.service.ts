@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { WASocket } from '@whiskeysockets/baileys';
 import { PrismaService } from '../prisma/prisma.service';
+import { KnowledgeBaseService } from './knowledge-base.service';
 
 const dynamicImport = new Function('specifier', 'return import(specifier)') as <T>(
   specifier: string,
@@ -53,6 +54,7 @@ const GEMINI_KEEPALIVE_IDLE_MS = 20_000;
 interface DeviceVoipRuntime {
   manager: any;
   destroyed: boolean;
+  handledCallIds: Set<string>;
   pendingOffers: Map<string, () => void>;
   activeCleanups: Set<() => void>;
 }
@@ -186,7 +188,10 @@ export class AiVoiceCallService implements OnModuleDestroy {
   private voipModulePromise: Promise<any> | null = null;
   private genaiModulePromise: Promise<any> | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly knowledgeBase: KnowledgeBaseService,
+  ) {}
 
   private loadVoipModule() {
     if (!this.voipModulePromise) {
@@ -222,6 +227,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       }
     }
     state.pendingOffers.clear();
+    state.handledCallIds.clear();
 
     for (const cleanup of [...state.activeCleanups]) {
       try {
@@ -248,6 +254,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       const state: DeviceVoipRuntime = {
         manager,
         destroyed: false,
+        handledCallIds: new Set(),
         pendingOffers: new Map(),
         activeCleanups: new Set(),
       };
@@ -262,6 +269,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
             `[ai-voice] Cancelled pending auto-answer for call ${callId} on device ${deviceId} (${reason})`,
           );
         }
+        state.handledCallIds.delete(callId);
       };
 
       manager.on('error', (err: Error) => {
@@ -324,7 +332,15 @@ export class AiVoiceCallService implements OnModuleDestroy {
     voip: any,
     state: DeviceVoipRuntime,
   ) {
-    if (!offer || offer.isGroup || state.destroyed) return;
+    if (!offer?.id || offer.isGroup || state.destroyed) return;
+
+    // Deduplicate retransmitted WhatsApp offer stanzas for the exact same callId
+    if (state.handledCallIds.has(offer.id)) return;
+    state.handledCallIds.add(offer.id);
+
+    const releaseCallId = () => {
+      state.handledCallIds.delete(offer.id);
+    };
 
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
@@ -340,10 +356,14 @@ export class AiVoiceCallService implements OnModuleDestroy {
       },
     });
 
-    if (!device?.aiCallEnabled) return;
+    if (!device?.aiCallEnabled) {
+      releaseCallId();
+      return;
+    }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
+      releaseCallId();
       this.logger.warn(
         `[ai-voice] Incoming call ${offer.id} on device ${deviceId} skipped: GEMINI_API_KEY is not set.`,
       );
@@ -361,6 +381,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       );
       const stillPending = await this.waitForRingDelay(state, offer.id, delaySec);
       if (!stillPending || state.destroyed || !state.manager?.ringing?.has(offer.id)) {
+        releaseCallId();
         return;
       }
     }
@@ -375,6 +396,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       call = await offer.accept({ video: false });
       await voip.entersState(call, voip.CallStatus.Active, 30_000);
     } catch (err) {
+      releaseCallId();
       this.logger.error(
         `[ai-voice] Failed to accept/activate call ${offer.id} on device ${deviceId}: ${(err as Error).message}`,
       );
@@ -426,6 +448,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       if (closed) return;
       closed = true;
       state.activeCleanups.delete(cleanup);
+      state.handledCallIds.delete(call.id);
 
       if (keepaliveTimer) {
         clearInterval(keepaliveTimer);
@@ -513,7 +536,11 @@ export class AiVoiceCallService implements OnModuleDestroy {
       httpOptions: { apiVersion: 'v1beta' },
     });
 
-    const systemInstructionText = customPrompt || DEFAULT_SYSTEM_PROMPT;
+    const basePrompt = customPrompt || DEFAULT_SYSTEM_PROMPT;
+    const websiteKb = this.knowledgeBase.getKnowledgeMarkdown();
+    const systemInstructionText = websiteKb
+      ? `${basePrompt}\n\n=== VERIFIED OFFICIAL WEBSITE KNOWLEDGE BASE (dpremiumhomes.com) ===\nUse the verified company, office, FAQ, and project data below to answer caller questions accurately. Recommend ONLY "On Sale" projects as available; if asked about a "Sold Out" project, politely mention it is sold out and suggest a similar "On Sale" project nearby. Quote price ranges, square feet, bedrooms, building heights, and office addresses directly from this data, without inventing unverified exact per-sqft rates or unit numbers.\n\n${websiteKb}`
+      : basePrompt;
 
     try {
       session = await ai.live.connect({

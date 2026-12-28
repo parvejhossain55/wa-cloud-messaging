@@ -35,6 +35,16 @@ export class DevicesController {
     return { devices };
   }
 
+  @Get('ai-voice/knowledge')
+  getAiVoiceKnowledge() {
+    return this.devicesService.getAiVoiceKnowledge();
+  }
+
+  @Post('ai-voice/knowledge/sync')
+  syncAiVoiceKnowledge() {
+    return this.devicesService.syncAiVoiceKnowledge();
+  }
+
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateDeviceDto) {
     const device = await this.devicesService.create(user.id, dto);

@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PlansService } from '../plans/plans.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
+import { KnowledgeBaseService } from '../whatsapp/knowledge-base.service';
 import {
   CreateDeviceDto,
   UpdateAiVoiceDto,
@@ -20,7 +21,17 @@ export class DevicesService {
     private readonly prisma: PrismaService,
     private readonly plansService: PlansService,
     private readonly whatsapp: WhatsappService,
+    private readonly knowledgeBase: KnowledgeBaseService,
   ) {}
+
+  getAiVoiceKnowledge() {
+    return { knowledge: this.knowledgeBase.getSummary() };
+  }
+
+  async syncAiVoiceKnowledge() {
+    const knowledge = await this.knowledgeBase.syncFromWebsite();
+    return { ok: true, knowledge };
+  }
 
   async list(userId: string) {
     const devices = await this.prisma.device.findMany({
