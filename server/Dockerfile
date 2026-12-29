@@ -20,12 +20,13 @@ RUN npx tsc prisma/seed.ts --outDir dist-seed --module commonjs --target ES2022 
 FROM node:22-bookworm-slim AS runner
 
 WORKDIR /app
-ENV NODE_ENV=production
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates curl && rm -rf /var/lib/apt/lists/*
 
 COPY package.json ./
 RUN npm install --omit=dev --legacy-peer-deps && npm install --no-save --legacy-peer-deps prisma@^6.6.0
+
+ENV NODE_ENV=production
 
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
