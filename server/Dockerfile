@@ -24,7 +24,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates curl && rm -rf /var/lib/apt/lists/*
 
 COPY package.json ./
-RUN npm install --omit=dev --legacy-peer-deps && npm install --no-save --legacy-peer-deps prisma@^6.6.0
+RUN npm install --omit=dev --legacy-peer-deps \
+  && npm install --no-save --legacy-peer-deps prisma@^6.6.0 \
+  && ln -sfn @whiskeysockets/baileys node_modules/baileys
 
 ENV NODE_ENV=production
 
