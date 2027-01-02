@@ -52,6 +52,56 @@ const CALLER_BATCH_BYTES = 3200; // 100 ms @ 16 kHz mono s16le
 const SILENCE_100MS_B64 = Buffer.alloc(CALLER_BATCH_BYTES).toString('base64');
 const GEMINI_KEEPALIVE_INTERVAL_MS = 15_000;
 const GEMINI_KEEPALIVE_IDLE_MS = 20_000;
+const GEMINI_RATE_LIMIT_COOLDOWN_MS = 60_000;
+const GEMINI_QUOTA_COOLDOWN_MS = 15 * 60_000;
+const MAX_TRANSCRIPT_TURNS = 12;
+
+function parseGeminiApiKeys(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const part of raw.split(/[\n,;]+/)) {
+    const trimmed = part.trim().replace(/^['"]|['"]$/g, '').trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      keys.push(trimmed);
+    }
+  }
+  return keys;
+}
+
+function sanitizeGeminiError(raw: unknown): string {
+  const msg =
+    raw instanceof Error
+      ? raw.message
+      : typeof raw === 'object' && raw !== null && 'message' in raw
+      ? String((raw as { message?: unknown }).message || '')
+      : String(raw || '');
+  return msg
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .trim();
+}
+
+function classifyGeminiCooldownMs(detail: string, closeCode?: number): number {
+  const text = detail.toLowerCase();
+  if (
+    /(per[\s_-]?minute|\brpm\b|\btpm\b|rate[\s_-]?limit|too[\s_-]?many[\s_-]?requests|concurrent|overloaded|service[\s_-]?unavailable|\b503\b|try again)/i.test(
+      text,
+    )
+  ) {
+    return GEMINI_RATE_LIMIT_COOLDOWN_MS;
+  }
+  if (
+    /(quota|rpd|daily|billing|payment[\s_-]?required|\b402\b|api[\s_-]?key|unauthenticated|authentication|\b401\b|\b403\b|permission[\s_-]?denied|suspended|expired|leaked|resource[\s_-]?exhausted|\b429\b)/i.test(
+      text,
+    ) ||
+    closeCode === 1008
+  ) {
+    return GEMINI_QUOTA_COOLDOWN_MS;
+  }
+  return GEMINI_RATE_LIMIT_COOLDOWN_MS;
+}
 
 interface DeviceVoipRuntime {
   manager: any;
@@ -187,6 +237,8 @@ function resample24kTo16k(pcm24k: Buffer): Buffer {
 export class AiVoiceCallService implements OnModuleDestroy {
   private readonly logger = new Logger(AiVoiceCallService.name);
   private readonly devices = new Map<string, DeviceVoipRuntime>();
+  private readonly geminiKeyCooldownUntil = new Map<string, number>();
+  private activeGeminiKeyIndex = 0;
   private voipModulePromise: Promise<any> | null = null;
   private genaiModulePromise: Promise<any> | null = null;
 
@@ -194,6 +246,66 @@ export class AiVoiceCallService implements OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly knowledgeBase: KnowledgeBaseService,
   ) {}
+
+  private getGeminiApiKeys(): string[] {
+    return parseGeminiApiKeys(process.env.GEMINI_API_KEY);
+  }
+
+  private markGeminiKeyCooldown(
+    apiKey: string,
+    keyIndex: number,
+    totalKeys: number,
+    detail: string,
+    closeCode?: number,
+  ) {
+    const cooldownMs = classifyGeminiCooldownMs(detail, closeCode);
+    this.geminiKeyCooldownUntil.set(apiKey, Date.now() + cooldownMs);
+    if (totalKeys > 1 && this.activeGeminiKeyIndex % totalKeys === keyIndex) {
+      this.activeGeminiKeyIndex = (keyIndex + 1) % totalKeys;
+    }
+    return cooldownMs;
+  }
+
+  private pickNextGeminiKeyIndex(
+    keys: string[],
+    triedOnCall: Map<number, number>,
+  ): number | null {
+    if (keys.length === 0) return null;
+    const now = Date.now();
+    const start = ((this.activeGeminiKeyIndex % keys.length) + keys.length) % keys.length;
+
+    const isEligible = (idx: number) => {
+      const lastTried = triedOnCall.get(idx);
+      if (lastTried === undefined) return true;
+      const cooldownUntil = this.geminiKeyCooldownUntil.get(keys[idx]) ?? 0;
+      return now >= cooldownUntil && now - lastTried >= GEMINI_RATE_LIMIT_COOLDOWN_MS;
+    };
+
+    // 1. Prefer an eligible key that is NOT currently in cooldown, rotating from activeGeminiKeyIndex
+    for (let offset = 0; offset < keys.length; offset++) {
+      const idx = (start + offset) % keys.length;
+      if (!isEligible(idx)) continue;
+      const cooldownUntil = this.geminiKeyCooldownUntil.get(keys[idx]) ?? 0;
+      if (now >= cooldownUntil) {
+        return idx;
+      }
+    }
+
+    // 2. If every untried key is still in cooldown, still probe them (earliest-expiring first)
+    //    so calls only fail if every configured key genuinely fails right now.
+    let bestIdx: number | null = null;
+    let earliestExpiry = Infinity;
+    for (let offset = 0; offset < keys.length; offset++) {
+      const idx = (start + offset) % keys.length;
+      if (triedOnCall.has(idx)) continue;
+      const cooldownUntil = this.geminiKeyCooldownUntil.get(keys[idx]) ?? 0;
+      if (cooldownUntil < earliestExpiry) {
+        earliestExpiry = cooldownUntil;
+        bestIdx = idx;
+      }
+    }
+    return bestIdx;
+  }
 
   private loadVoipModule() {
     if (!this.voipModulePromise) {
@@ -443,8 +555,8 @@ export class AiVoiceCallService implements OnModuleDestroy {
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    const apiKeys = this.getGeminiApiKeys();
+    if (apiKeys.length === 0) {
       releaseCallId();
       this.logger.warn(
         `[ai-voice] Incoming call ${offer.id} on device ${deviceId} skipped: GEMINI_API_KEY is not set.`,
@@ -497,7 +609,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       call,
       voip,
       state,
-      apiKey,
+      apiKeys,
       model: device.aiCallModel?.trim() || DEFAULT_MODEL,
       voice: selectedVoice,
       greeting: device.aiCallGreeting?.trim() || DEFAULT_GREETING,
@@ -510,17 +622,17 @@ export class AiVoiceCallService implements OnModuleDestroy {
     call: any;
     voip: any;
     state: DeviceVoipRuntime;
-    apiKey: string;
+    apiKeys: string[];
     model: string;
     voice: string;
     greeting: string;
     customPrompt: string;
   }) {
-    const { deviceId, call, voip, state, apiKey, model, voice, greeting, customPrompt } =
+    const { deviceId, call, voip, state, apiKeys, model, voice, greeting, customPrompt } =
       params;
 
     // 1. Start continuous 60 ms PCM audio feed IMMEDIATELY upon Active so WhatsApp
-    //    receives steady outgoing RTP packets even while Gemini is connecting or listening.
+    //    receives steady outgoing RTP packets even while Gemini is connecting or failing over.
     const audioResource = new LivePcmAudioResource();
     const player = voip.createAudioPlayer();
     call.subscribe(player);
@@ -531,10 +643,33 @@ export class AiVoiceCallService implements OnModuleDestroy {
     let callerAudio: any = null;
     let keepaliveTimer: NodeJS.Timeout | null = null;
     let batchFlushTimer: NodeJS.Timeout | null = null;
+    let activeAttemptId = 0;
+    let reconnecting = false;
+    let lastSentToGeminiAt = Date.now();
+    let pendingCallerChunks: Buffer[] = [];
+    let pendingCallerBytes = 0;
+    const triedOnCall = new Map<number, number>();
+    const recentTranscript: string[] = [];
+
+    const appendTranscript = (speaker: 'Caller' | 'AI', rawText?: string) => {
+      const text = String(rawText || '').trim();
+      if (!text) return;
+      const prefix = `${speaker}: `;
+      const last = recentTranscript[recentTranscript.length - 1];
+      if (last && last.startsWith(prefix) && last.length + text.length < 400) {
+        recentTranscript[recentTranscript.length - 1] = `${last} ${text}`;
+      } else {
+        recentTranscript.push(`${prefix}${text}`);
+        if (recentTranscript.length > MAX_TRANSCRIPT_TURNS) {
+          recentTranscript.shift();
+        }
+      }
+    };
 
     const cleanup = () => {
       if (closed) return;
       closed = true;
+      activeAttemptId++;
       state.activeCleanups.delete(cleanup);
       state.handledCallIds.delete(call.id);
 
@@ -546,6 +681,9 @@ export class AiVoiceCallService implements OnModuleDestroy {
         clearTimeout(batchFlushTimer);
         batchFlushTimer = null;
       }
+
+      pendingCallerChunks = [];
+      pendingCallerBytes = 0;
 
       try {
         callerAudio?.destroy?.();
@@ -567,6 +705,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
       } catch {
         // ignore
       }
+      session = null;
 
       let statsSummary = '';
       try {
@@ -619,104 +758,241 @@ export class AiVoiceCallService implements OnModuleDestroy {
 
     const genai = await this.loadGenAiModule();
     const { GoogleGenAI, Modality } = genai;
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { apiVersion: 'v1beta' },
-    });
 
     const basePrompt = customPrompt || DEFAULT_SYSTEM_PROMPT;
     const websiteKb = this.knowledgeBase.getKnowledgeMarkdown();
-    const systemInstructionText = websiteKb
+    const baseSystemInstruction = websiteKb
       ? `${basePrompt}\n\n=== VERIFIED OFFICIAL WEBSITE KNOWLEDGE BASE (dpremiumhomes.com) ===\nUse the verified company, office, FAQ, and project data below to answer caller questions accurately. Recommend ONLY "On Sale" projects as available; if asked about a "Sold Out" project, politely mention it is sold out and suggest a similar "On Sale" project nearby. Quote price ranges, square feet, bedrooms, building heights, and office addresses directly from this data, without inventing unverified exact per-sqft rates or unit numbers.\n\n${websiteKb}`
       : basePrompt;
 
-    try {
-      session = await ai.live.connect({
-        model,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: voice },
-            },
-          },
-          systemInstruction: {
-            parts: [{ text: systemInstructionText }],
-          },
-        },
-        callbacks: {
-          onopen: () => {
-            this.logger.log(
-              `[ai-voice] Gemini Live (${model}, voice=${voice}) connected for call ${call.id}`,
-            );
-          },
-          onmessage: (response: any) => {
-            if (closed) return;
-            const sc = response?.serverContent;
-            if (!sc) return;
-
-            // User interrupted AI (barge-in): drop queued speech instantly without resetting stream
-            if (sc.interrupted) {
-              audioResource.clear();
-              return;
-            }
-
-            const parts = sc.modelTurn?.parts ?? [];
-            for (const part of parts) {
-              if (
-                part?.inlineData?.data &&
-                String(part.inlineData.mimeType || '').startsWith('audio/pcm')
-              ) {
-                const pcm24k = Buffer.from(part.inlineData.data, 'base64');
-                const pcm16k = resample24kTo16k(pcm24k);
-                if (pcm16k.length > 0) {
-                  audioResource.push(pcm16k);
-                }
-              }
-            }
-          },
-          onerror: (err: any) => {
-            this.logger.error(
-              `[ai-voice] Gemini Live error on call ${call.id}: ${err?.message || err}`,
-            );
-          },
-          onclose: (ev: any) => {
-            this.logger.warn(
-              `[ai-voice] Gemini Live closed on call ${call.id} (code=${ev?.code ?? 'n/a'}, reason=${ev?.reason || 'none'})`,
-            );
-            if (!closed) {
-              cleanup();
-              call.hangup?.().catch(() => {});
-            }
-          },
-        },
-      });
-    } catch (err) {
-      this.logger.error(
-        `[ai-voice] Failed to connect Gemini Live for call ${call.id}: ${(err as Error).message}`,
-      );
-      cleanup();
-      await call.hangup?.().catch(() => {});
-      return;
-    }
-
-    if (closed) {
-      try {
-        session?.close?.();
-      } catch {
-        // ignore
+    const buildSystemInstruction = (isFailover: boolean) => {
+      if (!isFailover || recentTranscript.length === 0) {
+        return baseSystemInstruction;
       }
-      return;
-    }
+      return (
+        `${baseSystemInstruction}\n\n` +
+        `=== ONGOING CALL CONTEXT (DO NOT REPEAT GREETING) ===\n` +
+        `This phone call is already in progress and reconnected seamlessly. Continue naturally from the conversation below without greeting again:\n` +
+        recentTranscript.join('\n')
+      );
+    };
 
-    // 2. Subscribe to caller audio WITHOUT jid (FEED mode) so it stays attached even if
-    //    call.peer transitions, and batch 20 ms frames into 100 ms chunks to reduce WS overhead.
-    let lastSentToGeminiAt = Date.now();
-    let pendingCallerChunks: Buffer[] = [];
-    let pendingCallerBytes = 0;
+    const connectWithFailover = async (isFailover: boolean): Promise<boolean> => {
+      while (!closed) {
+        const keyIndex = this.pickNextGeminiKeyIndex(apiKeys, triedOnCall);
+        if (keyIndex === null) {
+          this.logger.error(
+            `[ai-voice] All ${apiKeys.length} Gemini API key(s) exhausted/failed for call ${call.id} — ending call.`,
+          );
+          return false;
+        }
 
+        const apiKey = apiKeys[keyIndex];
+        const keyLabel = `key #${keyIndex + 1}/${apiKeys.length}`;
+        const attemptId = ++activeAttemptId;
+        let connectFinished = false;
+        let closedDuringConnect = false;
+        let closeEventDuringConnect: any = null;
+        let lastCallbackError = '';
+        triedOnCall.set(keyIndex, Date.now());
+
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { apiVersion: 'v1beta' },
+        });
+
+        try {
+          const nextSession = await ai.live.connect({
+            model,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: voice },
+                },
+              },
+              systemInstruction: {
+                parts: [{ text: buildSystemInstruction(isFailover) }],
+              },
+            },
+            callbacks: {
+              onopen: () => {
+                this.logger.log(
+                  `[ai-voice] Gemini Live (${model}, voice=${voice}, ${keyLabel}) connected for call ${call.id}${isFailover ? ' (failover)' : ''}`,
+                );
+              },
+              onmessage: (response: any) => {
+                if (closed || attemptId !== activeAttemptId) return;
+                const sc = response?.serverContent;
+                if (!sc) return;
+
+                if (sc.inputTranscription?.text) {
+                  appendTranscript('Caller', sc.inputTranscription.text);
+                }
+                if (sc.outputTranscription?.text) {
+                  appendTranscript('AI', sc.outputTranscription.text);
+                }
+
+                // User interrupted AI (barge-in): drop queued speech instantly without resetting stream
+                if (sc.interrupted) {
+                  audioResource.clear();
+                  return;
+                }
+
+                const parts = sc.modelTurn?.parts ?? [];
+                for (const part of parts) {
+                  if (
+                    part?.inlineData?.data &&
+                    String(part.inlineData.mimeType || '').startsWith('audio/pcm')
+                  ) {
+                    const pcm24k = Buffer.from(part.inlineData.data, 'base64');
+                    const pcm16k = resample24kTo16k(pcm24k);
+                    if (pcm16k.length > 0) {
+                      audioResource.push(pcm16k);
+                    }
+                  }
+                }
+              },
+              onerror: (err: any) => {
+                const sanitized = sanitizeGeminiError(err);
+                if (sanitized) lastCallbackError = sanitized;
+                this.logger.error(
+                  `[ai-voice] Gemini Live error on call ${call.id} (${keyLabel}): ${sanitized || 'unknown error'}`,
+                );
+              },
+              onclose: (ev: any) => {
+                const closeCode = ev?.code;
+                const closeReason = sanitizeGeminiError(ev?.reason || '');
+                this.logger.warn(
+                  `[ai-voice] Gemini Live closed on call ${call.id} (${keyLabel}, code=${closeCode ?? 'n/a'}, reason=${closeReason || 'none'})`,
+                );
+
+                // During initial setup, defer to connectWithFailover's loop to switch keys cleanly
+                if (!connectFinished) {
+                  closedDuringConnect = true;
+                  closeEventDuringConnect = ev;
+                  return;
+                }
+                if (closed || attemptId !== activeAttemptId) {
+                  return;
+                }
+
+                // Normal close (code 1000) ends the call cleanly
+                if (closeCode === 1000) {
+                  cleanup();
+                  call.hangup?.().catch(() => {});
+                  return;
+                }
+
+                // Mid-call quota/limit/error close: mark this key cooled down and switch seamlessly
+                const detail = `${closeReason} ${lastCallbackError}`.trim();
+                const cooldownMs = this.markGeminiKeyCooldown(
+                  apiKey,
+                  keyIndex,
+                  apiKeys.length,
+                  detail,
+                  closeCode,
+                );
+                session = null;
+                pendingCallerChunks = [];
+                pendingCallerBytes = 0;
+                audioResource.clear();
+
+                if (reconnecting) return;
+                reconnecting = true;
+                this.logger.warn(
+                  `[ai-voice] Mid-call failover triggered for call ${call.id} after ${keyLabel} closed (cooldown=${Math.round(cooldownMs / 1000)}s) — trying next Gemini API key...`,
+                );
+                void connectWithFailover(true)
+                  .then((ok) => {
+                    reconnecting = false;
+                    if (!ok && !closed) {
+                      cleanup();
+                      call.hangup?.().catch(() => {});
+                    }
+                  })
+                  .catch((err) => {
+                    reconnecting = false;
+                    this.logger.error(
+                      `[ai-voice] Mid-call failover failed for call ${call.id}: ${sanitizeGeminiError(err)}`,
+                    );
+                    if (!closed) {
+                      cleanup();
+                      call.hangup?.().catch(() => {});
+                    }
+                  });
+              },
+            },
+          });
+
+          connectFinished = true;
+
+          if (closedDuringConnect) {
+            try {
+              nextSession?.close?.();
+            } catch {
+              // ignore
+            }
+            throw new Error(
+              `Live connection closed immediately after setup (code=${closeEventDuringConnect?.code ?? 'n/a'}, reason=${closeEventDuringConnect?.reason || 'none'})`,
+            );
+          }
+
+          if (closed || attemptId !== activeAttemptId) {
+            try {
+              nextSession?.close?.();
+            } catch {
+              // ignore
+            }
+            return false;
+          }
+
+          session = nextSession;
+          this.activeGeminiKeyIndex = keyIndex;
+          lastSentToGeminiAt = Date.now();
+
+          try {
+            if (!isFailover) {
+              session.sendRealtimeInput({
+                text: `The call just connected. Speak in a warm, welcoming, smiling human tone with natural pacing and gentle pauses, and greet the caller by saying: "${greeting}"`,
+              });
+            } else {
+              session.sendRealtimeInput({
+                text:
+                  recentTranscript.length > 0
+                    ? 'The line briefly refreshed mid-call. Do NOT repeat the opening greeting; naturally continue helping the caller based on the ongoing conversation, or briefly prompt them politely if waiting.'
+                    : `Speak in a warm, welcoming human tone and greet the caller by saying: "${greeting}"`,
+              });
+            }
+            lastSentToGeminiAt = Date.now();
+          } catch (err) {
+            this.logger.warn(
+              `[ai-voice] Failed sending ${isFailover ? 'failover continuation' : 'opening greeting'} on call ${call.id} (${keyLabel}): ${sanitizeGeminiError(err)}`,
+            );
+          }
+
+          return true;
+        } catch (err) {
+          const detail = `${sanitizeGeminiError(err)} ${lastCallbackError}`.trim();
+          const cooldownMs = this.markGeminiKeyCooldown(
+            apiKey,
+            keyIndex,
+            apiKeys.length,
+            detail,
+          );
+          this.logger.warn(
+            `[ai-voice] Failed to connect Gemini Live for call ${call.id} (${keyLabel}, cooldown=${Math.round(cooldownMs / 1000)}s): ${detail || 'connection failed'} — trying next key if available`,
+          );
+        }
+      }
+
+      return false;
+    };
+
+    // 2. Subscribe to caller audio WITHOUT jid (FEED mode) so it stays attached across
+    //    any mid-call Gemini key switch, batching 20 ms frames into 100 ms chunks.
     const flushCallerAudio = () => {
       if (batchFlushTimer) {
         clearTimeout(batchFlushTimer);
@@ -741,7 +1017,7 @@ export class AiVoiceCallService implements OnModuleDestroy {
         lastSentToGeminiAt = Date.now();
       } catch (err) {
         this.logger.warn(
-          `[ai-voice] Failed sending caller audio batch on call ${call.id}: ${(err as Error).message}`,
+          `[ai-voice] Failed sending caller audio batch on call ${call.id}: ${sanitizeGeminiError(err)}`,
         );
       }
     };
@@ -771,7 +1047,15 @@ export class AiVoiceCallService implements OnModuleDestroy {
       );
     }
 
-    // 3. Keepalive for Gemini Live 120s inactivity timeout in case caller phone uses DTX silence
+    // 3. Connect Gemini Live (automatically cycling through all configured API keys on failure)
+    const connected = await connectWithFailover(false);
+    if (!connected || closed) {
+      cleanup();
+      await call.hangup?.().catch(() => {});
+      return;
+    }
+
+    // 4. Keepalive for Gemini Live 120s inactivity timeout in case caller phone uses DTX silence
     keepaliveTimer = setInterval(() => {
       if (closed || !session) return;
       if (Date.now() - lastSentToGeminiAt >= GEMINI_KEEPALIVE_IDLE_MS) {
@@ -784,22 +1068,10 @@ export class AiVoiceCallService implements OnModuleDestroy {
           });
           lastSentToGeminiAt = Date.now();
         } catch {
-          // ignore keepalive failure; onclose/onerror will handle teardown
+          // ignore keepalive failure; onclose/onerror will handle failover or teardown
         }
       }
     }, GEMINI_KEEPALIVE_INTERVAL_MS);
     keepaliveTimer.unref?.();
-
-    // 4. Prompt AI to immediately greet the caller right after answering
-    try {
-      session.sendRealtimeInput({
-        text: `The call just connected. Speak in a warm, welcoming, smiling human tone with natural pacing and gentle pauses, and greet the caller by saying: "${greeting}"`,
-      });
-      lastSentToGeminiAt = Date.now();
-    } catch (err) {
-      this.logger.warn(
-        `[ai-voice] Failed sending opening greeting trigger on call ${call.id}: ${(err as Error).message}`,
-      );
-    }
   }
 }
