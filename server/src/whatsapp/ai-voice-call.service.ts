@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { WASocket } from '@whiskeysockets/baileys';
 import { PrismaService } from '../prisma/prisma.service';
@@ -250,7 +252,39 @@ export class AiVoiceCallService implements OnModuleDestroy {
 
     try {
       const voip = await this.loadVoipModule();
-      const manager = voip.createCallManager(sock);
+      const voipLogger: Record<string, any> = {
+        level: 'debug',
+        child: () => voipLogger,
+        trace: () => {},
+        debug: (obj: any, msg?: string) => {
+          const text = typeof obj === 'string' ? obj : msg || '';
+          const target = obj?.target ? ` (${obj.target})` : '';
+          this.logger.log(`[ai-voice][wasm:debug] ${text}${target}`);
+        },
+        info: (obj: any, msg?: string) => {
+          const text = typeof obj === 'string' ? obj : msg || '';
+          const target = obj?.target ? ` (${obj.target})` : '';
+          this.logger.log(`[ai-voice][wasm:info] ${text}${target}`);
+        },
+        warn: (obj: any, msg?: string) => {
+          const text = typeof obj === 'string' ? obj : msg || '';
+          const target = obj?.target ? ` (${obj.target})` : '';
+          this.logger.warn(`[ai-voice][wasm:warn] ${text}${target}`);
+        },
+        error: (obj: any, msg?: string) => {
+          const text = typeof obj === 'string' ? obj : msg || '';
+          const target = obj?.target ? ` (${obj.target})` : '';
+          const errMsg = obj?.err?.message ? ` — ${obj.err.message}` : '';
+          this.logger.error(`[ai-voice][wasm:error] ${text}${target}${errMsg}`);
+        },
+      };
+      const sockWithVoipLogger = new Proxy(sock as any, {
+        get(target, prop) {
+          if (prop === 'logger') return voipLogger;
+          return Reflect.get(target, prop, target);
+        },
+      });
+      const manager = voip.createCallManager(sockWithVoipLogger);
       const state: DeviceVoipRuntime = {
         manager,
         destroyed: false,
@@ -260,13 +294,18 @@ export class AiVoiceCallService implements OnModuleDestroy {
       };
       this.devices.set(deviceId, state);
 
-      const cancelPendingOffer = (callId: string, reason: string) => {
+      const cancelPendingOffer = (callId: string, reason: string, info?: any) => {
         const cancel = state.pendingOffers.get(callId);
+        const fromInfo = info?.from ? ` from=${info.from}` : '';
         if (cancel) {
           state.pendingOffers.delete(callId);
           cancel();
           this.logger.log(
-            `[ai-voice] Cancelled pending auto-answer for call ${callId} on device ${deviceId} (${reason})`,
+            `[ai-voice] Cancelled pending auto-answer for call ${callId} on device ${deviceId} (${reason}${fromInfo})`,
+          );
+        } else {
+          this.logger.log(
+            `[ai-voice] Call ${callId} ended before answer on device ${deviceId} (${reason}${fromInfo})`,
           );
         }
         state.handledCallIds.delete(callId);
@@ -278,12 +317,12 @@ export class AiVoiceCallService implements OnModuleDestroy {
         );
       });
 
-      manager.on('missed', (callId: string, reason: string) => {
-        cancelPendingOffer(callId, `missed:${reason}`);
+      manager.on('missed', (callId: string, reason: string, info?: any) => {
+        cancelPendingOffer(callId, `missed:${reason}`, info);
       });
 
-      manager.on('endedElsewhere', (callId: string, outcome: string) => {
-        cancelPendingOffer(callId, `endedElsewhere:${outcome}`);
+      manager.on('endedElsewhere', (callId: string, outcome: string, info?: any) => {
+        cancelPendingOffer(callId, `endedElsewhere:${outcome}`, info);
       });
 
       manager.on('incoming', (offer: any) => {
@@ -294,7 +333,22 @@ export class AiVoiceCallService implements OnModuleDestroy {
         });
       });
 
-      this.logger.log(`[ai-voice] VoIP CallManager attached for device ${deviceId}`);
+      let pkgInfo = '';
+      try {
+        const readPkgVer = (pkg: string) =>
+          JSON.parse(
+            fs.readFileSync(
+              path.join(process.cwd(), 'node_modules', ...pkg.split('/'), 'package.json'),
+              'utf8',
+            ),
+          )?.version;
+        const bv = readPkgVer('baileys-voip');
+        const b = readPkgVer('@whiskeysockets/baileys');
+        pkgInfo = ` (baileys=${b || '?'}, baileys-voip=${bv || '?'})`;
+      } catch {
+        // ignore
+      }
+      this.logger.log(`[ai-voice] VoIP CallManager attached for device ${deviceId}${pkgInfo}`);
     } catch (err) {
       this.logger.warn(
         `[ai-voice] Failed to attach baileys-voip for device ${deviceId}: ${(err as Error).message}`,
@@ -377,13 +431,19 @@ export class AiVoiceCallService implements OnModuleDestroy {
 
     if (delaySec > 0) {
       this.logger.log(
-        `[ai-voice] Incoming call ${offer.id} from ${offer.from} on device ${deviceId} — ringing for ${delaySec}s before auto-answer`,
+        `[ai-voice] Incoming call ${offer.id} from ${offer.from} (caller=${offer.caller || '?'}, video=${Boolean(offer.isVideo)}) on device ${deviceId} — ringing for ${delaySec}s before auto-answer`,
       );
       const stillPending = await this.waitForRingDelay(state, offer.id, delaySec);
       if (!stillPending || state.destroyed || !state.manager?.ringing?.has(offer.id)) {
         releaseCallId();
         return;
       }
+    } else if (!state.manager?.ringing?.has(offer.id)) {
+      this.logger.warn(
+        `[ai-voice] Incoming call ${offer.id} from ${offer.from} on device ${deviceId} (delay=0s) was no longer ringing before accept()`,
+      );
+      releaseCallId();
+      return;
     }
 
     const selectedVoice = device.aiCallVoice?.trim() || DEFAULT_VOICE;
