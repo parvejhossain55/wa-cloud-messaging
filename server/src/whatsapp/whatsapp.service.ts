@@ -995,6 +995,14 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
       return;
     }
 
+    // Per-device sibling enc/busy rejects do not end the call on other linked devices
+    if (
+      call.status === 'reject' &&
+      (stanzaReason === 'enc' || stanzaReason === 'busy')
+    ) {
+      return;
+    }
+
     if (this.acceptedCalls.has(callKey) || this.repliedCalls.has(callKey)) {
       return;
     }
@@ -1183,35 +1191,17 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         const callId = infoChild?.attrs?.['call-id'];
         const tag = String(infoChild?.tag || '').toLowerCase();
         const reason = String(infoChild?.attrs?.reason || '').toLowerCase();
-        const childSummary = Array.isArray(infoChild?.content)
-          ? infoChild.content.map((c: any) => {
-              const t = c?.tag || '?';
-              if (t === 'enc') {
-                const len =
-                  Buffer.isBuffer(c?.content) || c?.content instanceof Uint8Array
-                    ? c.content.length
-                    : 0;
-                return `enc(type=${c?.attrs?.type || '?'},v=${c?.attrs?.v || '?'},len=${len})`;
-              }
-              if (t === 'audio') {
-                return `audio(${c?.attrs?.enc || '?'}/${c?.attrs?.rate || '?'})`;
-              }
-              if (t === 'destination' && Array.isArray(c?.content)) {
-                const dests = c.content.map((d: any) => d?.attrs?.jid || '?');
-                return `destination(${dests.join(',')})`;
-              }
-              return t;
-            })
-          : [];
-        const extraAttrs = infoChild?.attrs
-          ? Object.entries(infoChild.attrs)
-              .filter(([k]) => !['call-id', 'call-creator', 'reason', 'caller_pn'].includes(k))
-              .map(([k, v]) => `${k}=${v}`)
-              .join(',')
-          : '';
-        this.logger.log(
-          `[call-stanza] device=${deviceId} tag=${tag || '?'} callId=${callId || '?'} from=${node?.attrs?.from || '?'} creator=${infoChild?.attrs?.['call-creator'] || '?'} reason=${reason || 'none'} offline=${Boolean(node?.attrs?.offline)} ownLid=${(sock.authState?.creds as any)?.me?.lid || 'none'} ownPn=${(sock.authState?.creds as any)?.me?.id || 'none'}${extraAttrs ? ` attrs={${extraAttrs}}` : ''} children=[${childSummary.join(', ')}]`,
-        );
+        if (
+          tag === 'offer' ||
+          tag === 'reject' ||
+          tag === 'terminate' ||
+          tag === 'accept' ||
+          tag === 'preaccept'
+        ) {
+          this.logger.log(
+            `[call-stanza] device=${deviceId} tag=${tag} callId=${callId || '?'} from=${node?.attrs?.from || '?'} creator=${infoChild?.attrs?.['call-creator'] || '?'} reason=${reason || 'none'} offline=${Boolean(node?.attrs?.offline)}`,
+          );
+        }
         if (callId && tag) {
           const callKey = `${deviceId}:${callId}`;
           this.callStanzaMeta.set(callKey, {

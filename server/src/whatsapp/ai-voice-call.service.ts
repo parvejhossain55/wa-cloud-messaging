@@ -253,19 +253,11 @@ export class AiVoiceCallService implements OnModuleDestroy {
     try {
       const voip = await this.loadVoipModule();
       const voipLogger: Record<string, any> = {
-        level: 'debug',
+        level: 'warn',
         child: () => voipLogger,
         trace: () => {},
-        debug: (obj: any, msg?: string) => {
-          const text = typeof obj === 'string' ? obj : msg || '';
-          const target = obj?.target ? ` (${obj.target})` : '';
-          this.logger.log(`[ai-voice][wasm:debug] ${text}${target}`);
-        },
-        info: (obj: any, msg?: string) => {
-          const text = typeof obj === 'string' ? obj : msg || '';
-          const target = obj?.target ? ` (${obj.target})` : '';
-          this.logger.log(`[ai-voice][wasm:info] ${text}${target}`);
-        },
+        debug: () => {},
+        info: () => {},
         warn: (obj: any, msg?: string) => {
           const text = typeof obj === 'string' ? obj : msg || '';
           const target = obj?.target ? ` (${obj.target})` : '';
@@ -278,13 +270,49 @@ export class AiVoiceCallService implements OnModuleDestroy {
           this.logger.error(`[ai-voice][wasm:error] ${text}${target}${errMsg}`);
         },
       };
-      const sockWithVoipLogger = new Proxy(sock as any, {
+
+      const stripDevice = (jid?: string) =>
+        String(jid || '').split('@')[0].split(':')[0];
+      // ponytail: baileys-voip <=0.1.4 CallManager.dispatch clears pending offers and emits
+      // `missed` on per-device sibling `reject(reason=enc|busy)` stanzas even though the call
+      // keeps ringing on other devices. Drop this wrapper once upstream skips enc/busy rejects.
+      const isSiblingNonFatalReject = (node: any): boolean => {
+        const infoChild = Array.isArray(node?.content) ? node.content[0] : undefined;
+        const tag = String(infoChild?.tag || '').toLowerCase();
+        const reason = String(infoChild?.attrs?.reason || '').toLowerCase();
+        if (tag !== 'reject' || (reason !== 'enc' && reason !== 'busy')) {
+          return false;
+        }
+        const ownUsers = new Set(
+          [
+            stripDevice((sock.authState?.creds as any)?.me?.lid),
+            stripDevice((sock.authState?.creds as any)?.me?.id),
+          ].filter(Boolean),
+        );
+        const fromUser = stripDevice(node?.attrs?.from);
+        return fromUser.length > 0 && ownUsers.has(fromUser);
+      };
+
+      const sockWithVoipHooks = new Proxy(sock as any, {
         get(target, prop) {
           if (prop === 'logger') return voipLogger;
+          if (prop === 'setCallStanzaHandler' && typeof target.setCallStanzaHandler === 'function') {
+            return (handler: ((node: any) => any) | undefined) => {
+              if (!handler) {
+                return target.setCallStanzaHandler(undefined);
+              }
+              return target.setCallStanzaHandler((node: any) => {
+                if (isSiblingNonFatalReject(node)) {
+                  return { ack: 'baileys' };
+                }
+                return handler(node);
+              });
+            };
+          }
           return Reflect.get(target, prop, target);
         },
       });
-      const manager = voip.createCallManager(sockWithVoipLogger);
+      const manager = voip.createCallManager(sockWithVoipHooks);
       const state: DeviceVoipRuntime = {
         manager,
         destroyed: false,
