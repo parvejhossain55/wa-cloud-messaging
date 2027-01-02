@@ -34,6 +34,7 @@ import { AdminModule } from './admin/admin.module';
             port: Number(config.get<string>('REDIS_PORT', '6379')),
             ...(password ? { password } : {}),
             maxRetriesPerRequest: null,
+            reconnectOnError: (err: Error) => err.message.includes('READONLY'),
           },
         };
       },
